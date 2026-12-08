@@ -1,0 +1,26 @@
+import { Routes } from '@angular/router';
+import { authGuard } from '../core/auth';
+
+const noindex = (title: string) => ({ seo: { title: `${title} · Admin`, description: 'SYNTRO Capital administration.', noindex: true } });
+
+export const ADMIN_ROUTES: Routes = [
+  {
+    path: 'login',
+    loadComponent: () => import('./login.component').then(m => m.LoginComponent),
+    data: noindex('Sign in'),
+  },
+  {
+    path: '',
+    canActivate: [authGuard],
+    loadComponent: () => import('./admin-layout.component').then(m => m.AdminLayoutComponent),
+    children: [
+      { path: '', pathMatch: 'full', redirectTo: 'inquiries' },
+      { path: 'inquiries', loadComponent: () => import('./inquiries.component').then(m => m.InquiriesComponent), data: noindex('Inquiries') },
+      { path: 'articles', loadComponent: () => import('./articles.component').then(m => m.ArticlesComponent), data: noindex('Articles') },
+      { path: 'articles/new', loadComponent: () => import('./article-editor.component').then(m => m.ArticleEditorComponent), data: noindex('New article') },
+      { path: 'articles/:id', loadComponent: () => import('./article-editor.component').then(m => m.ArticleEditorComponent), data: noindex('Edit article') },
+      { path: 'leadership', loadComponent: () => import('./leaders.component').then(m => m.LeadersComponent), data: noindex('Leadership') },
+      { path: 'settings', loadComponent: () => import('./settings.component').then(m => m.SettingsComponent), data: noindex('Site settings') },
+    ],
+  },
+];

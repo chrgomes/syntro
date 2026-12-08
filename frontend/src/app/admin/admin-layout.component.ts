@@ -1,0 +1,26 @@
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { AuthService } from '../core/auth';
+
+@Component({
+  selector: 'app-admin-layout',
+  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  template: `
+    <div class="admin">
+      <aside aria-label="Admin">
+        <strong style="color:#fff;font-size:18px;padding:6px 12px 16px;letter-spacing:.06em">SYNTRO admin</strong>
+        <a routerLink="inquiries" routerLinkActive="active">Inquiries</a>
+        <a routerLink="articles" routerLinkActive="active">Articles</a>
+        <a routerLink="leadership" routerLinkActive="active">Leadership</a>
+        <a routerLink="settings" routerLinkActive="active">Site settings</a>
+        <span class="spacer"></span>
+        <a routerLink="/" target="_blank" rel="noopener">View site</a>
+        <a href="" (click)="$event.preventDefault(); auth.logout()">Sign out</a>
+      </aside>
+      <div class="content"><router-outlet /></div>
+    </div>`,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class AdminLayoutComponent {
+  auth = inject(AuthService);
+}

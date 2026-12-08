@@ -1,0 +1,44 @@
+"""Email notification for new inquiries. Runs as a background task after the response."""
+import logging
+import smtplib
+import ssl
+from email.message import EmailMessage
+
+from .config import settings
+
+log = logging.getLogger("syntro.mail")
+
+
+def mail_configured() -> bool:
+    return bool(settings.smtp_host and settings.mail_from and settings.notify_to)
+
+
+def send_inquiry_notification(inquiry: dict) -> None:
+    if not mail_configured():
+        log.info("SMTP not configured; inquiry %s stored without email notification", inquiry.get("id"))
+        return
+    msg = EmailMessage()
+    msg["Subject"] = f"New inquiry: {inquiry['category']} from {inquiry['organization']}"[:200]
+    msg["From"] = settings.mail_from
+    msg["To"] = ", ".join(settings.notify_to)
+    msg["Reply-To"] = inquiry["email"]
+    msg.set_content(
+        "A new inquiry was submitted on the SYNTRO Capital website.\n\n"
+        f"Reference: #{inquiry['id']}\n"
+        f"Name: {inquiry['full_name']}\n"
+        f"Organization: {inquiry['organization']}\n"
+        f"Email: {inquiry['email']}\n"
+        f"Category: {inquiry['category']}\n"
+        f"Subject: {inquiry['subject']}\n\n"
+        f"{inquiry['message']}\n\n"
+        "Manage it in the admin area under Inquiries.\n"
+    )
+    try:
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as s:
+            if settings.smtp_starttls:
+                s.starttls(context=ssl.create_default_context())
+            if settings.smtp_user:
+                s.login(settings.smtp_user, settings.smtp_password)
+            s.send_message(msg)
+    except (smtplib.SMTPException, OSError):
+        log.exception("Failed to send notification for inquiry %s", inquiry.get("id"))
