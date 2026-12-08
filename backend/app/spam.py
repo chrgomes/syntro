@@ -1,0 +1,77 @@
+"""Contact-form spam protection: signed timing tokens, honeypot, per-IP rate limit."""
+import hashlib
+import hmac
+import threading
+import time
+from collections import defaultdict, deque
+
+from fastapi import Request
+
+from .config import settings
+
+
+def _sign(ts: str) -> str:
+    return hmac.new(settings.secret_key.encode(), f"contact:{ts}".encode(), hashlib.sha256).hexdigest()
+
+
+def issue_form_token() -> str:
+    ts = str(int(time.time()))
+    return f"{ts}.{_sign(ts)}"
+
+
+def check_form_token(token: str) -> str | None:
+    """Return an error reason, or None if the token is valid and old enough."""
+    try:
+        ts, sig = token.split(".", 1)
+        issued = int(ts)
+    except ValueError:
+        return "invalid"
+    if not hmac.compare_digest(sig, _sign(ts)):
+        return "invalid"
+    age = time.time() - issued
+    if age < settings.min_form_seconds:
+        return "too_fast"
+    if age > settings.max_form_age_seconds:
+        return "expired"
+    return None
+
+
+def client_ip(request: Request) -> str:
+    if settings.trust_proxy:
+        fwd = request.headers.get("x-forwarded-for")
+        if fwd:
+            return fwd.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def hash_ip(ip: str) -> str:
+    # Stored instead of the raw IP address, for abuse review without keeping personal data.
+    return hmac.new(settings.secret_key.encode(), ip.encode(), hashlib.sha256).hexdigest()
+
+
+class RateLimiter:
+    """In-memory sliding window. Use Redis instead when running several API instances."""
+
+    def __init__(self, limit: int, window_seconds: int = 3600):
+        self.limit, self.window = limit, window_seconds
+        self._hits: dict[str, deque] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def allow(self, key: str) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            q = self._hits[key]
+            while q and now - q[0] > self.window:
+                q.popleft()
+            if len(q) >= self.limit:
+                return False
+            q.append(now)
+            return True
+
+    def reset(self) -> None:
+        with self._lock:
+            self._hits.clear()
+
+
+contact_limiter = RateLimiter(settings.rate_limit_per_hour)
+login_limiter = RateLimiter(10, 900)
