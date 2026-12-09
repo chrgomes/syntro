@@ -21,6 +21,8 @@ export const ADMIN_ROUTES: Routes = [
       { path: 'articles/:id', loadComponent: () => import('./article-editor.component').then(m => m.ArticleEditorComponent), data: noindex('Edit article') },
       { path: 'leadership', loadComponent: () => import('./leaders.component').then(m => m.LeadersComponent), data: noindex('Leadership') },
       { path: 'settings', loadComponent: () => import('./settings.component').then(m => m.SettingsComponent), data: noindex('Site settings') },
+      { path: 'predictor', loadComponent: () => import('./predictor/predictor.component').then(m => m.PredictorComponent), data: noindex('Predictor') },
+      { path: 'predictor/history', loadComponent: () => import('./predictor/history.component').then(m => m.PredictorHistoryComponent), data: noindex('Forecast history') },
     ],
   },
 ];

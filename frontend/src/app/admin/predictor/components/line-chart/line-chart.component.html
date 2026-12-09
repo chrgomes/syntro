@@ -1,0 +1,74 @@
+<div class="legend">
+  @for (item of legend(); track item.name) {
+    <span class="legend-item">
+      @if (item.marker) {
+        <span class="swatch-dot" [style.background]="item.color"></span>
+      } @else {
+        <span class="swatch-line" [class.dashed]="item.dashed" [style.border-color]="item.color"></span>
+      }
+      {{ item.name }}
+    </span>
+  }
+</div>
+
+<svg
+  #svg
+  class="chart"
+  [attr.viewBox]="'0 0 ' + width() + ' ' + height()"
+  role="img"
+  [attr.aria-label]="ariaLabel()"
+  (mousemove)="onMove($event, svg)"
+  (mouseleave)="onLeave()"
+>
+  <!-- grid + y axis -->
+  @for (t of yTicks(); track t.v) {
+    <line class="grid" [attr.x1]="margin.left" [attr.x2]="width() - margin.right" [attr.y1]="t.y" [attr.y2]="t.y" />
+    <text class="axis-label" [attr.x]="margin.left - 8" [attr.y]="t.y" text-anchor="end" dominant-baseline="middle">
+      {{ t.label }}
+    </text>
+  }
+
+  <!-- x axis -->
+  @for (t of xTicks(); track $index) {
+    <text class="axis-label" [attr.x]="t.x" [attr.y]="height() - 8" text-anchor="middle">{{ t.label }}</text>
+  }
+
+  <!-- series -->
+  @for (p of paths(); track p.name) {
+    <path
+      [attr.d]="p.d"
+      fill="none"
+      [style.stroke]="p.color"
+      [attr.stroke-width]="p.width ?? 2"
+      [attr.stroke-dasharray]="p.dashed ? '5 4' : null"
+      stroke-linejoin="round"
+      stroke-linecap="round"
+    />
+  }
+
+  <!-- markers with ranges -->
+  @for (m of markerShapes(); track m.label) {
+    @if (m.yLow !== null && m.yHigh !== null) {
+      <line class="range" [attr.x1]="m.cx" [attr.x2]="m.cx" [attr.y1]="m.yLow" [attr.y2]="m.yHigh" [style.stroke]="m.color" />
+      <line class="range" [attr.x1]="m.cx - 6" [attr.x2]="m.cx + 6" [attr.y1]="m.yLow" [attr.y2]="m.yLow" [style.stroke]="m.color" />
+      <line class="range" [attr.x1]="m.cx - 6" [attr.x2]="m.cx + 6" [attr.y1]="m.yHigh" [attr.y2]="m.yHigh" [style.stroke]="m.color" />
+    }
+    <circle [attr.cx]="m.cx" [attr.cy]="m.cy" r="5" [style.fill]="m.color" class="marker" />
+  }
+
+  <!-- hover -->
+  @if (hover(); as h) {
+    <line class="crosshair" [attr.x1]="h.x" [attr.x2]="h.x" [attr.y1]="margin.top" [attr.y2]="height() - margin.bottom" />
+    <g class="tooltip" [attr.transform]="'translate(' + h.boxX + ',' + h.boxY + ')'">
+      <rect [attr.width]="h.boxW" [attr.height]="h.boxH" rx="6" />
+      <text x="10" y="17" class="tooltip-title">{{ h.date }}</text>
+      @for (r of h.rows; track r.name; let i = $index) {
+        <circle cx="14" [attr.cy]="34 + i * 18" r="4" [style.fill]="r.color" />
+        <text x="24" [attr.y]="38 + i * 18" class="tooltip-row">{{ r.name }}</text>
+        <text [attr.x]="h.boxW - 10" [attr.y]="38 + i * 18" text-anchor="end" class="tooltip-value">
+          {{ formatValue(r.value) }}
+        </text>
+      }
+    </g>
+  }
+</svg>

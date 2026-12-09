@@ -1,0 +1,95 @@
+import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
+
+import { HistoryPeriod } from '../../models';
+
+export interface UploadRequest {
+  stock: File;
+  market: File | null;
+}
+
+export interface LiveRequest {
+  ticker: string;
+  market: string | null;
+  period: HistoryPeriod;
+}
+
+export interface MarketOption {
+  value: string;
+  label: string;
+}
+
+/** Data source picker: live ticker from the backend's market APIs, or CSV upload. */
+@Component({
+  selector: 'app-data-panel',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './data-panel.component.html',
+  styleUrl: './data-panel.component.css',
+})
+export class DataPanelComponent {
+  readonly loading = input(false);
+  readonly runDemo = output<void>();
+  readonly runUpload = output<UploadRequest>();
+  readonly runLive = output<LiveRequest>();
+
+  readonly mode = signal<'live' | 'upload'>('live');
+
+  // Live mode
+  readonly ticker = signal('AAPL');
+  readonly market = signal('SPY');
+  readonly period = signal<HistoryPeriod>('5y');
+  readonly suggestions = ['AAPL', 'MSFT', 'NVDA', 'SHOP.TO', 'RY.TO'];
+  readonly marketOptions: MarketOption[] = [
+    { value: 'SPY', label: 'S&P 500 (SPY)' },
+    { value: 'QQQ', label: 'Nasdaq 100 (QQQ)' },
+    { value: '^GSPTSE', label: 'TSX Composite (^GSPTSE)' },
+    { value: 'none', label: 'No market index' },
+  ];
+  readonly periods: HistoryPeriod[] = ['2y', '5y', '10y'];
+
+  // Upload mode
+  readonly stockFile = signal<File | null>(null);
+  readonly marketFile = signal<File | null>(null);
+
+  onTicker(event: Event): void {
+    this.ticker.set((event.target as HTMLInputElement).value.toUpperCase().trim());
+  }
+
+  onSelect(event: Event, kind: 'market' | 'period'): void {
+    const value = (event.target as HTMLSelectElement).value;
+    if (kind === 'market') this.market.set(value);
+    else this.period.set(value as HistoryPeriod);
+  }
+
+  pick(symbol: string): void {
+    this.ticker.set(symbol);
+    // Canadian stocks compare better against the TSX
+    if (symbol.endsWith('.TO') && this.market() === 'SPY') this.market.set('^GSPTSE');
+  }
+
+  submitLive(): void {
+    const ticker = this.ticker();
+    if (!ticker || this.loading()) return;
+    this.runLive.emit({
+      ticker,
+      market: this.market() === 'none' ? null : this.market(),
+      period: this.period(),
+    });
+  }
+
+  onFile(event: Event, kind: 'stock' | 'market'): void {
+    const file = (event.target as HTMLInputElement).files?.[0] ?? null;
+    (kind === 'stock' ? this.stockFile : this.marketFile).set(file);
+  }
+
+  clear(kind: 'stock' | 'market', inputEl: HTMLInputElement): void {
+    inputEl.value = '';
+    (kind === 'stock' ? this.stockFile : this.marketFile).set(null);
+  }
+
+  submitUpload(): void {
+    const stock = this.stockFile();
+    if (stock) {
+      this.runUpload.emit({ stock, market: this.marketFile() });
+    }
+  }
+}

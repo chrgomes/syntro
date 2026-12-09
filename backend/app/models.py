@@ -1,6 +1,6 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -78,6 +78,35 @@ class Inquiry(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class PredictionRun(Base):
+    """
+    One run of the admin Predictor (live ticker or uploaded CSV). Admin-only research data:
+    never exposed by the public API. `result` holds the full payload the dashboard renders.
+    """
+    __tablename__ = "prediction_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True)
+    source: Mapped[str] = mapped_column(String(10))                     # live | upload
+    ticker: Mapped[str | None] = mapped_column(String(15), nullable=True, index=True)
+    market: Mapped[str | None] = mapped_column(String(15), nullable=True)
+    label: Mapped[str] = mapped_column(String(200))                     # ticker or file name
+    last_date: Mapped[date] = mapped_column(Date)
+    next_date: Mapped[date] = mapped_column(Date, index=True)
+    last_close: Mapped[float] = mapped_column(Float)
+    model: Mapped[str] = mapped_column(String(40))
+    forecast_price: Mapped[float] = mapped_column(Float)
+    forecast_low: Mapped[float] = mapped_column(Float)
+    forecast_high: Mapped[float] = mapped_column(Float)
+    verdict: Mapped[str] = mapped_column(String(10))                    # good | warn | bad
+    holdout_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
+    review_status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    actual_close: Mapped[float | None] = mapped_column(Float, nullable=True)
+    actual_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    result: Mapped[dict] = mapped_column(JSON)
 
 
 class SiteSetting(Base):

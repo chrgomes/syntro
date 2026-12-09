@@ -1,0 +1,92 @@
+<section class="card data-panel">
+  <div class="panel-head">
+    <h2>Data</h2>
+    <div class="tabs" role="tablist" aria-label="Data source">
+      <button type="button" role="tab" [attr.aria-selected]="mode() === 'live'" [class.active]="mode() === 'live'" (click)="mode.set('live')">
+        <span class="live-dot" aria-hidden="true"></span> Live ticker
+      </button>
+      <button type="button" role="tab" [attr.aria-selected]="mode() === 'upload'" [class.active]="mode() === 'upload'" (click)="mode.set('upload')">
+        Upload CSV
+      </button>
+    </div>
+  </div>
+
+  @if (mode() === 'live') {
+    <form class="row" (submit)="submitLive(); $event.preventDefault()">
+      <label class="field ticker">
+        <span class="field-label">Ticker</span>
+        <input
+          type="text"
+          [value]="ticker()"
+          (input)="onTicker($event)"
+          placeholder="e.g. AAPL or SHOP.TO"
+          autocomplete="off"
+          spellcheck="false"
+          maxlength="15"
+          [disabled]="loading()"
+        />
+      </label>
+
+      <label class="field">
+        <span class="field-label">Compare with</span>
+        <select (change)="onSelect($event, 'market')" [disabled]="loading()">
+          @for (m of marketOptions; track m.value) {
+            <option [value]="m.value" [selected]="m.value === market()">{{ m.label }}</option>
+          }
+        </select>
+      </label>
+
+      <label class="field">
+        <span class="field-label">History</span>
+        <select (change)="onSelect($event, 'period')" [disabled]="loading()">
+          @for (p of periods; track p) {
+            <option [value]="p" [selected]="p === period()">{{ p.replace('y', ' years') }}</option>
+          }
+        </select>
+      </label>
+
+      <div class="actions">
+        <button type="submit" class="btn ink sm" [disabled]="!ticker() || loading()">Fetch &amp; predict</button>
+        <button type="button" class="btn line sm" [disabled]="loading()" (click)="runDemo.emit()">Demo data</button>
+      </div>
+    </form>
+
+    <div class="hint-row">
+      <span class="muted">Try:</span>
+      @for (s of suggestions; track s) {
+        <button type="button" class="chip" [class.active]="s === ticker()" (click)="pick(s)" [disabled]="loading()">{{ s }}</button>
+      }
+      <span class="muted source-note">Daily prices, earnings and quotes from Yahoo Finance; news sentiment from Alpha Vantage if a key is set.</span>
+    </div>
+  } @else {
+    <div class="row upload">
+      <p class="intro">
+        <code>Date</code> and <code>Close</code> are required; <code>Volume</code>, <code>Sentiment</code> and
+        <code>EarningsSurprise</code> are optional. Add a market index file (e.g. SPY) for the market features.
+      </p>
+
+      <label class="file">
+        <span class="field-label">Stock CSV <em>required</em></span>
+        <input #stockInput type="file" accept=".csv,text/csv" (change)="onFile($event, 'stock')" [disabled]="loading()" />
+        <span class="file-box" [class.has-file]="stockFile()">{{ stockFile()?.name ?? 'Choose file…' }}</span>
+        @if (stockFile()) {
+          <button type="button" class="clear" (click)="clear('stock', stockInput); $event.preventDefault()" aria-label="Remove stock file">×</button>
+        }
+      </label>
+
+      <label class="file">
+        <span class="field-label">Market index CSV <em>optional</em></span>
+        <input #marketInput type="file" accept=".csv,text/csv" (change)="onFile($event, 'market')" [disabled]="loading()" />
+        <span class="file-box" [class.has-file]="marketFile()">{{ marketFile()?.name ?? 'Choose file…' }}</span>
+        @if (marketFile()) {
+          <button type="button" class="clear" (click)="clear('market', marketInput); $event.preventDefault()" aria-label="Remove market file">×</button>
+        }
+      </label>
+
+      <div class="actions">
+        <button type="button" class="btn ink sm" [disabled]="!stockFile() || loading()" (click)="submitUpload()">Run prediction</button>
+        <button type="button" class="btn line sm" [disabled]="loading()" (click)="runDemo.emit()">Demo data</button>
+      </div>
+    </div>
+  }
+</section>

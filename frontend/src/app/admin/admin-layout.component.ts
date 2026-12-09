@@ -13,6 +13,7 @@ import { AuthService } from '../core/auth';
         <a routerLink="articles" routerLinkActive="active">Articles</a>
         <a routerLink="leadership" routerLinkActive="active">Leadership</a>
         <a routerLink="settings" routerLinkActive="active">Site settings</a>
+        <a routerLink="predictor" routerLinkActive="active">Predictor</a>
         <span class="spacer"></span>
         <a routerLink="/" target="_blank" rel="noopener">View site</a>
         <a href="" (click)="$event.preventDefault(); auth.logout()">Sign out</a>

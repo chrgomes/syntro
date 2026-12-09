@@ -13,12 +13,13 @@ syntro-app/
 │   │   ├── mailer.py       new-inquiry email notifications (SMTP)
 │   │   ├── security.py     password hashing, JWT admin sessions
 │   │   ├── seed.py         tables, categories, first admin, optional sample articles
-│   │   └── routers/        public.py, contact.py, admin.py
+│   │   ├── predictor/      admin Predictor: engine, market data, run scoring
+│   │   └── routers/        public.py, contact.py, admin.py, predictor.py
 │   └── tests/test_api.py
 ├── frontend/           Angular 19 (standalone components, signals)
 │   └── src/app/
 │       ├── pages/          the 7 public pages + article detail + 404
-│       ├── admin/          sign-in, inquiries, articles, leadership, site settings
+│       ├── admin/          sign-in, inquiries, articles, leadership, site settings, predictor/
 │       ├── shared/         header, footer, animated hero, article cards
 │       └── core/           API services, auth, SEO
 ├── docker-compose.yml  MySQL + API + web (nginx)
@@ -84,6 +85,20 @@ npm start          # http://localhost:4200, /api is proxied to :8000
 - Admin inquiry management: filter by status, search, detail view, status workflow
   (New, In review, Replied, Closed, Spam), internal notes, delete, CSV export.
 
+**Admin Predictor** (`/admin/predictor`, admin sign-in required, never shown on the public site):
+
+- Next-day price forecasts for any ticker, using live daily data from Yahoo Finance (no key) and optional
+  news sentiment from Alpha Vantage (`ALPHAVANTAGE_API_KEY`). CSV upload works too.
+- Every forecast is tested against a "no change" baseline with walk-forward validation, a factor test and an
+  untouched holdout, so the page says plainly when there is no edge.
+- Candlestick chart with volume and detected patterns (engulfing, morning/evening star, hammer, shooting star,
+  doji), live quote, out-of-sample chart, factor and holdout panels.
+- **Forecast history** (`/admin/predictor/history`): live and uploaded runs are saved in the `prediction_runs`
+  table. "Check real closes" fills in the actual price once the forecast day has passed and scores each run
+  (beat naive, direction, inside the 95% range), with a running track record, review status and notes.
+- It's a research tool, not investment advice, and it places no trades. `yfinance` is an unofficial Yahoo
+  client: keep it updated (`pip install -U yfinance`) and don't rely on it for production trading.
+
 ## Before going live
 
 - Set `APP_ENV=production` and a strong `SECRET_KEY`; serve over HTTPS.
@@ -110,3 +125,8 @@ npm start          # http://localhost:4200, /api is proxied to :8000
 | GET | `/api/admin/inquiries/export.csv` | CSV export |
 | CRUD | `/api/admin/articles`, `/api/admin/leaders` | CMS |
 | GET/PUT | `/api/admin/settings` | Site settings |
+| GET | `/api/admin/predictor/live/{ticker}?market=&period=` | Live forecast (saved as a run) |
+| POST | `/api/admin/predictor/upload` | Forecast from uploaded CSVs (saved) |
+| GET | `/api/admin/predictor/demo`, `/quote/{ticker}`, `/status` | Demo, live quote, enabled sources |
+| GET/PATCH/DELETE | `/api/admin/predictor/runs[/{id}]` | Forecast history, review, notes |
+| POST | `/api/admin/predictor/runs/check` | Score due runs against real closes |

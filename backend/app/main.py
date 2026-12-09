@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
 from .db import Base, engine
-from .routers import admin, contact, public
+from .routers import admin, contact, predictor, public
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -49,6 +49,7 @@ async def security_headers(request: Request, call_next):
 app.include_router(public.router)
 app.include_router(contact.router)
 app.include_router(admin.router)
+app.include_router(predictor.router)
 
 
 @app.get("/api/health", tags=["meta"])

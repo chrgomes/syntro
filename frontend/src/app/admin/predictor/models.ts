@@ -1,0 +1,191 @@
+/** Shapes returned by /api/admin/predictor (see backend/app/predictor and routers/predictor.py). */
+
+export interface ModelScore {
+  model: string;
+  mae: number;
+  /** Relative error vs the naive baseline. Negative = better than naive. */
+  vsNaive: number;
+  /** Share of correct up/down calls, 0-1. Null for the naive baseline. */
+  direction: number | null;
+}
+
+export type FactorVerdict = 'helps' | 'hurts' | 'no effect';
+
+export interface FactorImportance {
+  group: string;
+  /** Change in error when the group is removed. Positive = the group helps. */
+  change: number;
+  verdict: FactorVerdict;
+  features: string[];
+}
+
+export interface HoldoutScore {
+  vsNaive: number;
+  direction: number;
+}
+
+export interface HoldoutResult {
+  selectedGroups: string[];
+  rows: number;
+  startDate: string;
+  all: HoldoutScore;
+  selected: HoldoutScore;
+}
+
+export interface ModelForecast {
+  model: string;
+  price: number;
+  low: number;
+  high: number;
+  expectedReturn: number;
+}
+
+export interface Forecast {
+  lastClose: number;
+  lastDate: string;
+  nextDate: string;
+  models: ModelForecast[];
+}
+
+export interface Verdict {
+  beatsNaive: string[];
+  holdoutConfirmed: boolean;
+  text: string;
+}
+
+export interface PricePoint {
+  date: string;
+  close: number;
+  /** Present when the data source has OHLC (live data, or CSVs with these columns). */
+  open?: number;
+  high?: number;
+  low?: number;
+  volume?: number;
+}
+
+export type PatternDirection = 'bullish' | 'bearish' | 'neutral';
+
+/** A candlestick pattern detected on a given day (completed at that day's close). */
+export interface CandlePattern {
+  date: string;
+  name: string;
+  direction: PatternDirection;
+  /** How many candles form the pattern (1-3). */
+  candles: number;
+  description: string;
+}
+
+/** One out-of-sample day: actual price plus one key per model name. */
+export interface OutOfSamplePoint {
+  date: string;
+  actual: number;
+  [model: string]: number | string;
+}
+
+export interface PredictionResult {
+  source: 'demo' | 'upload' | 'live';
+  /** Id of the saved run (live and upload runs are saved; the demo is not). */
+  runId?: number;
+  /** Set for live runs. */
+  ticker?: string;
+  market?: string | null;
+  /** Human-readable list of where the data came from. */
+  sources: string[];
+  rows: number;
+  startDate: string;
+  endDate: string;
+  groups: string[];
+  featureCount: number;
+  walkForwardAllFeatures: ModelScore[];
+  walkForward: ModelScore[];
+  importance: FactorImportance[];
+  holdout: HoldoutResult | null;
+  forecast: Forecast;
+  verdict: Verdict;
+  history: PricePoint[];
+  /** True when history has Open/High/Low, so candles can be drawn. */
+  hasOhlc: boolean;
+  patterns: CandlePattern[];
+  outOfSample: OutOfSamplePoint[];
+}
+
+export interface Quote {
+  ticker: string;
+  price: number;
+  previousClose: number | null;
+  change: number | null;
+  changePct: number | null;
+  currency: string | null;
+  /** ISO timestamp of when the backend fetched the quote. */
+  asOf: string;
+}
+
+export type HistoryPeriod = '2y' | '5y' | '10y';
+
+export type ReviewStatus = 'pending' | 'reviewed' | 'dismissed';
+
+export const REVIEW_STATUSES: { value: ReviewStatus; label: string }[] = [
+  { value: 'pending', label: 'Pending review' },
+  { value: 'reviewed', label: 'Reviewed' },
+  { value: 'dismissed', label: 'Dismissed' },
+];
+
+/** How a forecast did once the real close was known. */
+export interface RunScore {
+  error: number;
+  naiveError: number;
+  beatNaive: boolean;
+  directionHit: boolean;
+  inRange: boolean;
+}
+
+export interface RunSummary {
+  id: number;
+  created_at: string;
+  source: 'live' | 'upload';
+  ticker: string | null;
+  market: string | null;
+  label: string;
+  last_date: string;
+  next_date: string;
+  last_close: number;
+  model: string;
+  forecast_price: number;
+  forecast_low: number;
+  forecast_high: number;
+  verdict: 'good' | 'warn' | 'bad';
+  holdout_confirmed: boolean;
+  review_status: ReviewStatus;
+  notes: string;
+  actual_close: number | null;
+  score: RunScore | null;
+}
+
+export interface TrackRecord {
+  scored: number;
+  beatNaive?: number;
+  directionHit?: number;
+  inRange?: number;
+  meanAbsError?: number;
+  meanAbsNaiveError?: number;
+}
+
+export interface RunList {
+  items: RunSummary[];
+  total: number;
+  page: number;
+  page_size: number;
+  trackRecord: TrackRecord;
+}
+
+export interface RunDetail {
+  run: RunSummary;
+  result: PredictionResult;
+}
+
+export interface CheckResult {
+  checked: number;
+  updated: number;
+  waiting: number;
+  failed: { id: number; ticker: string; error: string }[];
+}

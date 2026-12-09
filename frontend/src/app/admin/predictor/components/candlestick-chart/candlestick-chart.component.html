@@ -1,0 +1,93 @@
+<div class="toolbar">
+  <div class="seg" role="group" aria-label="Time range">
+    @for (r of ranges; track r) {
+      <button type="button" [class.active]="range() === r" (click)="setRange(r)">{{ r }}</button>
+    }
+  </div>
+
+  <label class="toggle-patterns">
+    <input type="checkbox" [checked]="showPatterns()" (change)="showPatterns.set(!showPatterns())" />
+    Patterns
+    <span class="count up">▲ {{ counts().bullish }}</span>
+    <span class="count down">▼ {{ counts().bearish }}</span>
+    <span class="count muted">◆ {{ counts().neutral }}</span>
+  </label>
+</div>
+
+<svg
+  #svg
+  class="chart"
+  [attr.viewBox]="'0 0 ' + width() + ' ' + height()"
+  role="img"
+  aria-label="Candlestick chart with volume, detected patterns and next-day forecast"
+  (mousemove)="onMove($event, svg)"
+  (mouseleave)="onLeave()"
+>
+  <!-- price grid, right-side axis -->
+  @for (t of yTicks(); track t.v) {
+    <line class="grid" [attr.x1]="margin.left" [attr.x2]="width() - margin.right" [attr.y1]="t.y" [attr.y2]="t.y" />
+    <text class="axis-label" [attr.x]="width() - margin.right + 8" [attr.y]="t.y" dominant-baseline="middle">{{ t.label }}</text>
+  }
+  @for (t of xTicks(); track $index) {
+    <text class="axis-label" [attr.x]="t.x" [attr.y]="height() - 8" text-anchor="middle">{{ t.label }}</text>
+  }
+
+  <!-- volume -->
+  @if (hasVolume()) {
+    @for (b of bars(); track b.key) {
+      <rect class="vol" [attr.x]="b.volX" [attr.y]="b.volY" [attr.width]="b.bodyW" [attr.height]="b.volH" [style.fill]="b.color" />
+    }
+  }
+
+  <!-- candles -->
+  @for (b of bars(); track b.key) {
+    <line [attr.x1]="b.x" [attr.x2]="b.x" [attr.y1]="b.wickTop" [attr.y2]="b.wickBottom" [style.stroke]="b.color" stroke-width="1" />
+    <rect [attr.x]="b.bodyX" [attr.y]="b.bodyY" [attr.width]="b.bodyW" [attr.height]="b.bodyH" [style.fill]="b.color" rx="1" />
+  }
+
+  <!-- pattern markers -->
+  @for (m of markers(); track m.key) {
+    <path [attr.d]="m.d" [style.fill]="m.color" class="pattern-marker"><title>{{ m.title }}</title></path>
+  }
+
+  <!-- last price tag -->
+  @if (lastPrice(); as lp) {
+    <line class="last-line" [attr.x1]="margin.left" [attr.x2]="width() - margin.right" [attr.y1]="lp.y" [attr.y2]="lp.y" [style.stroke]="lp.color" />
+    <rect [attr.x]="width() - margin.right + 2" [attr.y]="lp.y - 9" [attr.width]="margin.right - 4" height="18" rx="3" [style.fill]="lp.color" />
+    <text class="last-label" [attr.x]="width() - margin.right + 8" [attr.y]="lp.y" dominant-baseline="middle">{{ lp.label }}</text>
+  }
+
+  <!-- forecast -->
+  @if (forecastShape(); as f) {
+    <line class="forecast-link" [attr.x1]="f.lastX" [attr.y1]="f.lastY" [attr.x2]="f.x" [attr.y2]="f.y" [style.stroke]="f.color" />
+    <rect class="forecast-range" [attr.x]="f.x - 6" [attr.y]="f.yHigh" width="12" [attr.height]="f.yLow - f.yHigh" [style.stroke]="f.color" [style.fill]="f.color" />
+    <circle [attr.cx]="f.x" [attr.cy]="f.y" r="4.5" [style.fill]="f.color" class="forecast-dot" />
+  }
+
+  <!-- hover -->
+  @if (hover(); as h) {
+    <line class="crosshair" [attr.x1]="h.x" [attr.x2]="h.x" [attr.y1]="margin.top" [attr.y2]="height() - margin.bottom" />
+    <g class="tooltip" [attr.transform]="'translate(' + h.boxX + ',' + h.boxY + ')'">
+      <rect [attr.width]="h.boxW" [attr.height]="h.boxH" rx="6" />
+      <text x="10" y="18" class="tooltip-title">{{ h.date }}</text>
+      @if (h.change !== null) {
+        <text [attr.x]="h.boxW - 10" y="18" text-anchor="end" class="tooltip-value" [class.up-text]="h.change >= 0" [class.down-text]="h.change < 0">
+          {{ h.change >= 0 ? '+' : '' }}{{ (h.change * 100).toFixed(2) }}%
+        </text>
+      }
+      <text x="10" y="38" class="tooltip-row">Open</text><text [attr.x]="h.boxW - 10" y="38" text-anchor="end" class="tooltip-value">{{ formatValue(h.c.open) }}</text>
+      <text x="10" y="55" class="tooltip-row">High</text><text [attr.x]="h.boxW - 10" y="55" text-anchor="end" class="tooltip-value">{{ formatValue(h.c.high) }}</text>
+      <text x="10" y="72" class="tooltip-row">Low</text><text [attr.x]="h.boxW - 10" y="72" text-anchor="end" class="tooltip-value">{{ formatValue(h.c.low) }}</text>
+      <text x="10" y="89" class="tooltip-row">Close</text><text [attr.x]="h.boxW - 10" y="89" text-anchor="end" class="tooltip-value">{{ formatValue(h.c.close) }}</text>
+      @if (h.c.volume !== undefined) {
+        <text x="10" y="106" class="tooltip-row">Volume</text><text [attr.x]="h.boxW - 10" y="106" text-anchor="end" class="tooltip-value">{{ formatVolume(h.c.volume) }}</text>
+      }
+      @if (h.c.pattern; as p) {
+        <text x="10" [attr.y]="h.c.volume !== undefined ? 126 : 109" class="tooltip-pattern"
+          [class.up-text]="p.direction === 'bullish'" [class.down-text]="p.direction === 'bearish'">
+          {{ p.direction === 'bullish' ? '▲' : p.direction === 'bearish' ? '▼' : '◆' }} {{ p.name }}
+        </text>
+      }
+    </g>
+  }
+</svg>
