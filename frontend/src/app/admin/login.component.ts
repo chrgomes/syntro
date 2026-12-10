@@ -10,7 +10,7 @@ import { errorMessage } from '../core/format';
   template: `
     <div class="band dark" style="min-height:100svh;display:grid;place-items:center">
       <form class="form" [formGroup]="form" (ngSubmit)="submit()" style="width:min(100%,420px);color:var(--ink)">
-        <h1 style="font-size:30px;font-weight:300">SYNTRO admin</h1>
+        <img src="brand/syntro-mark-black.png" width="56" height="56" alt="SYNTRO Capital"><h1 style="font-size:30px;font-weight:300">SYNTRO admin</h1>
         <div><label for="a-email">Email</label><input id="a-email" type="email" formControlName="email" autocomplete="username"></div>
         <div><label for="a-pass">Password</label><input id="a-pass" type="password" formControlName="password" autocomplete="current-password"></div>
         @if (error()) { <p class="err" role="alert">{{ error() }}</p> }

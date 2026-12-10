@@ -56,7 +56,8 @@ SAMPLES = [
 
 
 def run(samples: bool, publish: bool) -> None:
-    Base.metadata.create_all(engine)
+    if settings.auto_create_tables:  # with Alembic, run `alembic upgrade head` first instead
+        Base.metadata.create_all(engine)
     with SessionLocal() as db:
         cats = {}
         for i, (name, slug) in enumerate(CATEGORIES):

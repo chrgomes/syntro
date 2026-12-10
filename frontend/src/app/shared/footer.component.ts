@@ -13,7 +13,7 @@ import { SiteSettings } from '../core/models';
     <footer>
       <div class="cols">
         <div>
-          <a class="logo" routerLink="/">SYNTRO <small>Capital</small></a>
+          <a class="logo" routerLink="/"><img src="brand/syntro-mark-white.png" width="28" height="28" alt="">SYNTRO <small>Capital</small></a>
           <p>Artificial intelligence, systematic research and human investment oversight.</p>
         </div>
         <div><h4>Company</h4><a routerLink="/about">About</a><a routerLink="/intelligence">Intelligence</a><a routerLink="/investment-approach">Investment approach</a></div>
@@ -40,7 +40,7 @@ import { SiteSettings } from '../core/models';
     a{color:#c4d6ea;text-decoration:none;display:block;padding:4px 0}
     a:hover{color:#fff}
     .t{display:block;padding:4px 0;font-size:15px;white-space:pre-line}
-    .logo{color:#fff;font-weight:700;font-size:20px;letter-spacing:.06em}
+    .logo{display:flex;align-items:center;gap:10px;color:#fff;font-weight:700;font-size:20px;letter-spacing:.06em}
     .logo small{font-weight:400;letter-spacing:0;color:#9fb8d3;font-size:15px}
     p{margin-top:12px;font-size:15px}
     .legal{max-width:1240px;margin:36px auto 0;padding-top:22px;border-top:1px solid #1d3f66;font-size:14px;color:#9fb8d3}

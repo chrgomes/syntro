@@ -7,6 +7,9 @@ os.environ.update({
     "ADMIN_EMAIL": "admin@syntro.test",
     "ADMIN_PASSWORD": "correct-horse-battery",
     "CONTACT_RATE_LIMIT_PER_HOUR": "3",
+    "AUTO_CREATE_TABLES": "true",
+    "APP_ENV": "development",
+    "SYNTRO_ENV_FILE": os.devnull,  # never pick up a developer's backend/.env during tests
 })
 
 import pytest  # noqa: E402
