@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -107,6 +107,27 @@ class PredictionRun(Base):
     actual_close: Mapped[float | None] = mapped_column(Float, nullable=True)
     actual_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     result: Mapped[dict] = mapped_column(JSON)
+
+
+class PriceBar(Base):
+    """
+    One day of prices for one ticker, saved whenever a provider returns history, so price
+    data builds up over time and the app keeps working when the provider is down.
+    Prices are split- and dividend-adjusted; a later fetch overwrites a day with the
+    provider's latest adjusted values.
+    """
+    __tablename__ = "price_bars"
+    __table_args__ = (UniqueConstraint("ticker", "day", name="uq_price_bars_ticker_day"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ticker: Mapped[str] = mapped_column(String(15))
+    day: Mapped[date] = mapped_column(Date)
+    open: Mapped[float | None] = mapped_column(Float, nullable=True)
+    high: Mapped[float | None] = mapped_column(Float, nullable=True)
+    low: Mapped[float | None] = mapped_column(Float, nullable=True)
+    close: Mapped[float] = mapped_column(Float)
+    volume: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source: Mapped[str] = mapped_column(String(20))                     # provider name, e.g. yahoo
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
 class SiteSetting(Base):

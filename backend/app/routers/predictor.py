@@ -27,14 +27,16 @@ from ..db import get_db
 from ..models import AdminUser, PredictionRun, now
 from ..predictor import service
 from ..predictor.engine import read_csv_bytes, run_demo, run_prediction
-from ..predictor.market_data import MarketDataError, alpha_vantage_key, fetch_history, fetch_quote, load_live_data
+from ..marketdata import MarketDataError, get_provider, market_data
+from ..predictor.market_data import alpha_vantage_key, load_live_data
 from ..security import require_admin
 
 router = APIRouter(prefix="/api/admin/predictor", tags=["admin: predictor"])
 auth = [Depends(require_admin)]
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
-ALLOWED_PERIODS = {"2y", "3y", "5y", "10y"}
+# 2y is too short: the 12-month momentum feature uses ~252 days, leaving fewer than MIN_ROWS.
+ALLOWED_PERIODS = {"3y", "5y", "10y"}
 
 
 # ---------- schemas ----------
@@ -95,7 +97,9 @@ def _demo() -> dict:
 
 @router.get("/status", dependencies=auth)
 def predictor_status():
-    return {"yahooFinance": True, "alphaVantageSentiment": alpha_vantage_key() is not None}
+    provider = get_provider()
+    return {"marketData": {"name": provider.name, "label": provider.label},
+            "yahooFinance": provider.name == "yahoo", "alphaVantageSentiment": alpha_vantage_key() is not None}
 
 
 @router.get("/demo", dependencies=auth)
@@ -115,7 +119,7 @@ def live(
         raise HTTPException(400, f"period must be one of {', '.join(sorted(ALLOWED_PERIODS))}")
     market_ticker = None if market.strip().lower() in ("", "none") else market
     try:
-        stock_df, market_df, sources = load_live_data(ticker, market_ticker, period)
+        stock_df, market_df, sources = load_live_data(market_data(db), ticker, market_ticker, period)
         result = run_prediction(stock_df, market_df, "live")
     except MarketDataError as exc:
         raise HTTPException(404 if "No price data" in str(exc) else 400, str(exc)) from exc
@@ -160,7 +164,7 @@ async def upload(
 @router.get("/quote/{ticker}", dependencies=auth)
 def quote(ticker: str):
     try:
-        return fetch_quote(ticker)
+        return get_provider().quote(ticker)
     except MarketDataError as exc:
         raise HTTPException(404, str(exc)) from exc
 
@@ -226,6 +230,7 @@ def delete_run(run_id: int, db: Session = Depends(get_db)):
 @router.post("/runs/check", dependencies=auth)
 def check_actuals(db: Session = Depends(get_db)):
     """Look up the real close for live runs whose forecast day has passed."""
+    md = market_data(db)
     due = db.scalars(select(PredictionRun).where(
         PredictionRun.source == "live",
         PredictionRun.actual_close.is_(None),
@@ -234,7 +239,7 @@ def check_actuals(db: Session = Depends(get_db)):
     updated, waiting, failed = 0, 0, []
     for run in due:
         try:
-            actual = service.close_on_or_after(fetch_history(run.ticker, "1y"), run.next_date)
+            actual = service.close_on_or_after(md.history(run.ticker, "1y").frame, run.next_date)
         except MarketDataError as exc:
             failed.append({"id": run.id, "ticker": run.ticker, "error": str(exc)})
             continue

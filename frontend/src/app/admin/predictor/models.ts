@@ -120,7 +120,7 @@ export interface Quote {
   asOf: string;
 }
 
-export type HistoryPeriod = '2y' | '5y' | '10y';
+export type HistoryPeriod = '3y' | '5y' | '10y';
 
 export type ReviewStatus = 'pending' | 'reviewed' | 'dismissed';
 

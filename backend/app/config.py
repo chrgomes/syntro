@@ -54,6 +54,9 @@ class Settings:
     rate_limit_per_hour: int = int(os.getenv("CONTACT_RATE_LIMIT_PER_HOUR", "5"))
     block_free_email: bool = _bool("BLOCK_FREE_EMAIL", True)
 
+    # Market data for the Predictor and market dashboard: yahoo (default) or fake (offline)
+    market_data_provider: str = os.getenv("MARKET_DATA_PROVIDER", "yahoo").strip().lower()
+
     # Email notifications for new inquiries
     smtp_host: str = os.getenv("SMTP_HOST", "")
     smtp_port: int = int(os.getenv("SMTP_PORT", "587"))

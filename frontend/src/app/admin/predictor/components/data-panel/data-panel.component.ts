@@ -44,7 +44,7 @@ export class DataPanelComponent {
     { value: '^GSPTSE', label: 'TSX Composite (^GSPTSE)' },
     { value: 'none', label: 'No market index' },
   ];
-  readonly periods: HistoryPeriod[] = ['2y', '5y', '10y'];
+  readonly periods: HistoryPeriod[] = ['3y', '5y', '10y'];
 
   // Upload mode
   readonly stockFile = signal<File | null>(null);

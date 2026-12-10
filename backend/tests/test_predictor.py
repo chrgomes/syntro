@@ -2,25 +2,25 @@
 from datetime import date, timedelta
 
 import pandas as pd
+import pytest
 
 # test_api sets the test environment variables, so it must be imported before any app module
 from .test_api import admin_headers, client, fresh_db  # noqa: F401,I001  (pytest fixtures)
 
+from app.marketdata import FakeProvider, set_provider  # noqa: E402
 from app.predictor import engine  # noqa: E402
-from app.routers import predictor as predictor_router  # noqa: E402
 
 BASE = "/api/admin/predictor"
 
 
-def _synthetic_live(monkeypatch):
+@pytest.fixture(autouse=True)
+def fake_market():
+    """Offline market data: the engine's synthetic stock for AAPL, its market for SPY."""
     stock, market = engine.synthetic_data()
-    stock = stock.drop(columns=["Sentiment"])
-
-    def fake_load(ticker, market_ticker, period="5y"):
-        return stock, (market[["Close"]] if market_ticker else None), [f"Test data for {ticker.upper()}"]
-
-    monkeypatch.setattr(predictor_router, "load_live_data", fake_load)
-    return stock
+    provider = FakeProvider({"AAPL": stock.drop(columns=["Sentiment"]), "SPY": market})
+    set_provider(provider)
+    yield provider
+    set_provider(None)
 
 
 def test_predictor_requires_admin(client):
@@ -38,12 +38,18 @@ def test_demo_is_not_saved(client):
     assert client.get(BASE + "/runs", headers=h).json()["total"] == 0
 
 
-def test_live_run_is_saved_reviewed_and_deleted(client, monkeypatch):
-    _synthetic_live(monkeypatch)
+def test_live_run_is_saved_reviewed_and_deleted(client):
     h = admin_headers(client)
     r = client.get(BASE + "/live/aapl", params={"market": "SPY"}, headers=h)
     assert r.status_code == 200, r.text
     run_id = r.json()["runId"]
+
+    from app.db import SessionLocal
+    from app.models import PriceBar
+
+    with SessionLocal() as db:   # prices used by the run were saved for later
+        assert db.query(PriceBar).filter_by(ticker="AAPL").count() > 300
+        assert db.query(PriceBar).filter_by(ticker="SPY").count() > 300
 
     runs = client.get(BASE + "/runs", headers=h).json()
     assert runs["total"] == 1 and runs["items"][0]["ticker"] == "AAPL"
@@ -79,8 +85,7 @@ def test_upload_rejects_bad_csv(client):
     assert r.status_code == 400 and "missing column" in r.json()["detail"]
 
 
-def test_check_actuals_scores_due_runs(client, monkeypatch):
-    _synthetic_live(monkeypatch)
+def test_check_actuals_scores_due_runs(client, fake_market):
     h = admin_headers(client)
     run_id = client.get(BASE + "/live/MSFT", params={"market": "none"}, headers=h).json()["runId"]
 
@@ -94,8 +99,7 @@ def test_check_actuals_scores_due_runs(client, monkeypatch):
         target, last_close = run.next_date, run.last_close
         db.commit()
 
-    history = pd.DataFrame({"Close": [last_close * 1.01]}, index=[pd.Timestamp(target)])
-    monkeypatch.setattr(predictor_router, "fetch_history", lambda ticker, period: history)
+    fake_market.frames["MSFT"] = pd.DataFrame({"Close": [last_close * 1.01]}, index=[pd.Timestamp(target)])
 
     r = client.post(BASE + "/runs/check", headers=h).json()
     assert r["updated"] == 1

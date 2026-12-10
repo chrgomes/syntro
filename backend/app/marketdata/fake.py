@@ -1,0 +1,73 @@
+"""
+Offline provider with synthetic prices: used by the tests, and for working without a
+network (MARKET_DATA_PROVIDER=fake). Every ticker gets its own repeatable random walk
+ending on the last business day. Never use it for real research.
+"""
+from __future__ import annotations
+
+import zlib
+from datetime import datetime, timezone
+
+import numpy as np
+import pandas as pd
+
+from .base import MarketDataError, validate_ticker
+
+PERIOD_DAYS = {"1mo": 21, "3mo": 63, "6mo": 126, "1y": 252, "2y": 504, "3y": 756, "5y": 1260, "10y": 2520}
+
+
+class FakeProvider:
+    name = "fake"
+    label = "Synthetic test data"
+
+    def __init__(self, frames: dict[str, pd.DataFrame] | None = None, end: str | None = None) -> None:
+        self.frames = {k.upper(): v for k, v in (frames or {}).items()}
+        self.end = pd.Timestamp(end) if end else None
+        self.down = False          # set True to simulate an outage
+        self.calls: list[tuple] = []
+
+    def _check(self, ticker: str) -> str:
+        ticker = validate_ticker(ticker)
+        if self.down:
+            raise MarketDataError(f"{self.label} is unavailable (simulated outage).")
+        if ticker.startswith("BAD"):
+            raise MarketDataError(f"No price data found for {ticker}.")
+        return ticker
+
+    def _walk(self, ticker: str, days: int) -> pd.DataFrame:
+        end = self.end or (pd.Timestamp.today().normalize() - pd.offsets.BDay(0))
+        idx = pd.bdate_range(end=end, periods=days, name="Date")
+        rng = np.random.default_rng(zlib.crc32(ticker.encode()))
+        start = 20 + (zlib.crc32(ticker.encode()) % 300)
+        close = start * np.exp(np.cumsum(rng.normal(0.0003, 0.015, days)))
+        spread = np.abs(rng.normal(0, 0.008, days))
+        open_ = close * (1 + rng.normal(0, 0.004, days))
+        return pd.DataFrame({
+            "Open": open_,
+            "High": np.maximum(open_, close) * (1 + spread),
+            "Low": np.minimum(open_, close) * (1 - spread),
+            "Close": close,
+            "Volume": rng.integers(1_000_000, 5_000_000, days).astype(float),
+        }, index=idx)
+
+    def history(self, ticker: str, period: str) -> pd.DataFrame:
+        ticker = self._check(ticker)
+        self.calls.append(("history", ticker, period))
+        if ticker in self.frames:
+            return self.frames[ticker]
+        return self._walk(ticker, PERIOD_DAYS.get(period, 1260))
+
+    def quote(self, ticker: str) -> dict:
+        ticker = self._check(ticker)
+        self.calls.append(("quote", ticker))
+        closes = self.history(ticker, "1mo")["Close"]
+        price, prev = float(closes.iloc[-1]), float(closes.iloc[-2])
+        return {
+            "ticker": ticker, "price": price, "previousClose": prev, "change": price - prev,
+            "changePct": price / prev - 1, "currency": "USD",
+            "asOf": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+
+    def earnings_surprises(self, ticker: str) -> pd.Series:
+        self._check(ticker)
+        return pd.Series(dtype=float)

@@ -13,9 +13,10 @@ syntro-app/
 │   │   ├── mailer.py       new-inquiry email notifications (SMTP)
 │   │   ├── security.py     password hashing, JWT admin sessions
 │   │   ├── seed.py         categories, settings keys, first admin, optional sample articles
-│   │   ├── predictor/      admin Predictor: engine, market data, run scoring
+│   │   ├── marketdata/     market data adapter: Yahoo provider, saved daily prices
+│   │   ├── predictor/      admin Predictor: engine, model input, run scoring
 │   │   └── routers/        public.py, contact.py, admin.py, predictor.py
-│   ├── migrations/     Alembic migrations (0001 = baseline schema)
+│   ├── migrations/     Alembic migrations (0001 = baseline schema, then one file per change)
 │   ├── .env.example    local settings (copy to backend/.env)
 │   └── tests/          API, predictor and migration tests
 ├── frontend/           Angular 19 (standalone components, signals)
