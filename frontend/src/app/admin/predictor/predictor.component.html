@@ -1,0 +1,249 @@
+<div class="predictor">
+<div class="page-head">
+  <div>
+    <h1>Predictor</h1>
+    <p class="lede">Next-day forecasts tested against a "no change" baseline. Research tool for admins only, not investment advice.</p>
+  </div>
+  <a routerLink="history" class="btn line sm">Forecast history</a>
+</div>
+
+<div class="page">
+  <app-data-panel
+    [loading]="loading()"
+    (runDemo)="runDemo()"
+    (runUpload)="runUpload($event)"
+    (runLive)="runLive($event)"
+  />
+
+  @if (error(); as message) {
+    <div class="card alert" role="alert">
+      <strong>Couldn't run the prediction.</strong> {{ message }}
+    </div>
+  }
+
+  @if (loading()) {
+    <div class="card loading">
+      <span class="spinner" aria-hidden="true"></span>
+      Fetching data and running walk-forward tests… usually 5–20 seconds.
+    </div>
+  }
+
+  @if (result(); as r) {
+    <section [class]="'card verdict ' + verdictTone()">
+      <div>
+        <span class="eyebrow">
+          {{ sourceLabel() }}
+          · {{ r.startDate | date: 'mediumDate' }} – {{ r.endDate | date: 'mediumDate' }}
+          · {{ r.rows | number }} days
+        </span>
+        <p class="verdict-text">{{ r.verdict.text }}</p>
+      </div>
+      <span class="verdict-badge">
+        @switch (verdictTone()) {
+          @case ('good') { Edge confirmed on holdout }
+          @case ('warn') { Weak edge, unconfirmed }
+          @default { No edge }
+        }
+      </span>
+    </section>
+
+    <section class="kpis">
+      @if (quote(); as q) {
+        <div class="card kpi live">
+          <span class="kpi-label"><span class="pulse" aria-hidden="true"></span> Live price · {{ q.ticker }}</span>
+          <span class="kpi-value">{{ q.price | currency: (q.currency ?? 'USD') }}</span>
+          <span class="kpi-sub" [class.up]="(q.changePct ?? 0) >= 0" [class.down]="(q.changePct ?? 0) < 0">
+            @if (q.changePct !== null) {
+              {{ (q.changePct ?? 0) >= 0 ? '▲' : '▼' }} {{ q.changePct | percent: '1.2-2' }} today ·
+            }
+            <span class="muted-inline">{{ q.asOf | date: 'shortTime' }}</span>
+          </span>
+        </div>
+      } @else {
+        <div class="card kpi">
+          <span class="kpi-label">Last close</span>
+          <span class="kpi-value">{{ r.forecast.lastClose | currency }}</span>
+          <span class="kpi-sub">{{ r.forecast.lastDate | date: 'mediumDate' }}</span>
+        </div>
+      }
+      @if (bestForecast(); as f) {
+        <div class="card kpi">
+          <span class="kpi-label">Next-day forecast</span>
+          <span class="kpi-value">{{ f.price | currency }}</span>
+          <span class="kpi-sub" [class.up]="f.expectedReturn >= 0" [class.down]="f.expectedReturn < 0">
+            {{ f.expectedReturn >= 0 ? '▲' : '▼' }} {{ f.expectedReturn | percent: '1.2-2' }} · {{ f.model }}
+          </span>
+        </div>
+        <div class="card kpi">
+          <span class="kpi-label">95% range</span>
+          <span class="kpi-value small">{{ f.low | currency }} – {{ f.high | currency }}</span>
+          <span class="kpi-sub">From out-of-sample errors</span>
+        </div>
+      }
+      @if (bestModel(); as b) {
+        <div class="card kpi">
+          <span class="kpi-label">Direction accuracy</span>
+          <span class="kpi-value">{{ b.direction | percent: '1.1-1' }}</span>
+          <span class="kpi-sub">50% = coin flip</span>
+        </div>
+      }
+      <div class="card kpi">
+        <span class="kpi-label">Features used</span>
+        <span class="kpi-value">{{ r.featureCount }}</span>
+        <span class="kpi-sub">{{ r.holdout ? r.holdout.selectedGroups.join(' + ') : 'All groups' }}</span>
+      </div>
+    </section>
+
+    <section class="grid two-one">
+      <div class="card">
+        <div class="card-head">
+          <h2>{{ showCandles() ? 'Candlestick chart' : 'Price history' }} and next-day forecast</h2>
+          @if (r.hasOhlc) {
+            <div class="toggle" role="group" aria-label="Chart type">
+              <button type="button" [class.active]="chartMode() === 'candles'" (click)="chartMode.set('candles')">Candles</button>
+              <button type="button" [class.active]="chartMode() === 'line'" (click)="chartMode.set('line')">Line</button>
+            </div>
+          } @else {
+            <span class="hint">Last {{ r.history.length }} trading days · add Open/High/Low for candles</span>
+          }
+        </div>
+        @if (showCandles()) {
+          <app-candlestick-chart [points]="r.history" [patterns]="r.patterns" [forecast]="candleForecast()" [height]="380" />
+        } @else {
+          <app-line-chart
+            [series]="priceSeries()"
+            [markers]="forecastMarkers()"
+            [height]="320"
+            ariaLabel="Closing price history with next-day forecast"
+          />
+        }
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Forecast by model</h2></div>
+        <app-forecast-card [forecast]="r.forecast" />
+      </div>
+    </section>
+
+    @if (r.hasOhlc) {
+      <section class="card">
+        <div class="card-head">
+          <h2>Recent candlestick patterns</h2>
+          <span class="hint">{{ r.patterns.length }} found in the last {{ r.history.length }} trading days</span>
+        </div>
+        @if (recentPatterns().length) {
+          <ul class="patterns">
+            @for (p of recentPatterns(); track p.date) {
+              <li>
+                <span class="pattern-icon" [class]="'pattern-icon ' + p.direction">
+                  {{ p.direction === 'bullish' ? '▲' : p.direction === 'bearish' ? '▼' : '◆' }}
+                </span>
+                <div class="pattern-text">
+                  <div class="pattern-head">
+                    <strong>{{ p.name }}</strong>
+                    <span [class]="'tag ' + (p.direction === 'bullish' ? 'good' : p.direction === 'bearish' ? 'bad' : 'neutral')">{{ p.direction }}</span>
+                    <span class="pattern-date">{{ p.date | date: 'EEE, MMM d' }}</span>
+                  </div>
+                  <span class="pattern-desc">{{ p.description }}</span>
+                </div>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="note">No patterns detected in this period.</p>
+        }
+        <p class="note">
+          Patterns are rule-based and describe what traders watch for; on their own they're weak predictors.
+          @if (candlesFactor(); as cf) {
+            In this run, the Candles feature group
+            <strong [class.up]="cf.verdict === 'helps'" [class.down]="cf.verdict === 'hurts'">{{ cf.verdict }}</strong>
+            the model (see "Which factors help?").
+          }
+        </p>
+      </section>
+    }
+
+    @if (r.outOfSample.length) {
+      <section class="card">
+        <div class="card-head">
+          <h2>Predicted vs actual (out of sample)</h2>
+          <span class="hint">Last walk-forward fold · models never saw these days in training</span>
+        </div>
+        <app-line-chart
+          [series]="outOfSampleSeries()"
+          [height]="280"
+          ariaLabel="Model predictions compared with actual prices on unseen days"
+        />
+      </section>
+    }
+
+    <section class="grid halves">
+      <div class="card">
+        <div class="card-head">
+          <h2>Walk-forward test</h2>
+          <div class="toggle" role="group" aria-label="Feature set">
+            <button type="button" [class.active]="!showAllFeatures()" (click)="showAllFeatures.set(false)">Selected</button>
+            <button type="button" [class.active]="showAllFeatures()" (click)="showAllFeatures.set(true)">All features</button>
+          </div>
+        </div>
+        <app-metrics-table [scores]="showAllFeatures() ? r.walkForwardAllFeatures : r.walkForward" />
+        <p class="note">
+          Lower MAE is better. A negative "vs naive" means the model beat guessing "tomorrow = today".
+        </p>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Which factors help?</h2></div>
+        <app-factor-chart [factors]="r.importance" />
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Holdout test</h2>
+        <span class="hint">Last 20% of history, never used to choose features</span>
+      </div>
+      @if (r.holdout; as h) {
+        <div class="holdout">
+          <div class="holdout-col">
+            <span class="kpi-label">All features</span>
+            <span class="holdout-value" [class.up]="h.all.vsNaive < 0" [class.down]="h.all.vsNaive >= 0">
+              {{ h.all.vsNaive > 0 ? '+' : '' }}{{ h.all.vsNaive | percent: '1.2-2' }} vs naive
+            </span>
+            <span class="kpi-sub">Direction {{ h.all.direction | percent: '1.1-1' }}</span>
+          </div>
+          <div class="arrow" aria-hidden="true">→</div>
+          <div class="holdout-col">
+            <span class="kpi-label">Selected: {{ h.selectedGroups.join(' + ') }}</span>
+            <span class="holdout-value" [class.up]="h.selected.vsNaive < 0" [class.down]="h.selected.vsNaive >= 0">
+              {{ h.selected.vsNaive > 0 ? '+' : '' }}{{ h.selected.vsNaive | percent: '1.2-2' }} vs naive
+            </span>
+            <span class="kpi-sub">Direction {{ h.selected.direction | percent: '1.1-1' }}</span>
+          </div>
+          <p class="note holdout-note">
+            {{ h.rows | number }} days from {{ h.startDate | date: 'mediumDate' }}. This is the most
+            trustworthy result on the page, because nothing here was tuned on these days.
+          </p>
+        </div>
+      } @else {
+        <p class="note">No factor group clearly helped, so there was nothing to select and test.</p>
+      }
+    </section>
+  } @else if (!loading() && !error()) {
+    <section class="card empty">
+      <h2>Upload a CSV or try the demo</h2>
+      <p>
+        The models predict tomorrow's return from price, momentum, volume, market, sentiment and earnings
+        features, then check whether that beats simply assuming no change.
+      </p>
+      <button type="button" class="btn primary" (click)="runDemo()">Run the demo</button>
+    </section>
+  }
+  @if (result(); as r) {
+    <p class="sources">
+      Data: {{ r.sources.join(' · ') }}
+      @if (r.runId) { · <a [routerLink]="['history']">View in forecast history</a> }
+    </p>
+  }
+  <p class="disclaimer-line">Predictions are statistical estimates from past data and can be wrong. Not investment advice.</p>
+</div>
+</div>
