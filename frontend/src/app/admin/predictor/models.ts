@@ -91,6 +91,8 @@ export interface PredictionResult {
   market?: string | null;
   /** Human-readable list of where the data came from. */
   sources: string[];
+  /** The model version that made this forecast (id is null for the unsaved demo). */
+  modelVersion?: ModelVersionRef;
   rows: number;
   startDate: string;
   endDate: string;
@@ -139,6 +141,28 @@ export interface RunScore {
   inRange: boolean;
 }
 
+export interface ModelVersionRef {
+  id: number | null;
+  name: string;
+  version: string;
+}
+
+/** A recorded version of a forecasting model, with the track record of its forecasts. */
+export interface ModelVersion {
+  id: number;
+  name: string;
+  version: string;
+  description: string;
+  settings: Record<string, unknown>;
+  created_at: string;
+  /** The version new forecasts are made with. */
+  current: boolean;
+  runs: number;
+  trackRecord: TrackRecord;
+}
+
+export type ArchiveFilter = 'active' | 'archived' | 'all';
+
 export interface RunSummary {
   id: number;
   created_at: string;
@@ -150,6 +174,7 @@ export interface RunSummary {
   next_date: string;
   last_close: number;
   model: string;
+  model_version: { id: number; name: string; version: string };
   forecast_price: number;
   forecast_low: number;
   forecast_high: number;
@@ -158,6 +183,8 @@ export interface RunSummary {
   review_status: ReviewStatus;
   notes: string;
   actual_close: number | null;
+  /** Archived runs are hidden from the default list but stay in the track record. */
+  archived_at: string | null;
   score: RunScore | null;
 }
 

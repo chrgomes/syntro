@@ -38,11 +38,12 @@ def test_demo_is_not_saved(client):
     assert client.get(BASE + "/runs", headers=h).json()["total"] == 0
 
 
-def test_live_run_is_saved_reviewed_and_deleted(client):
+def test_live_run_is_saved_reviewed_and_archived(client):
     h = admin_headers(client)
     r = client.get(BASE + "/live/aapl", params={"market": "SPY"}, headers=h)
     assert r.status_code == 200, r.text
     run_id = r.json()["runId"]
+    assert r.json()["modelVersion"]["name"] == "next-day"
 
     from app.db import SessionLocal
     from app.models import PriceBar
@@ -54,16 +55,79 @@ def test_live_run_is_saved_reviewed_and_deleted(client):
     runs = client.get(BASE + "/runs", headers=h).json()
     assert runs["total"] == 1 and runs["items"][0]["ticker"] == "AAPL"
     assert runs["items"][0]["review_status"] == "pending" and runs["trackRecord"] == {"scored": 0}
+    assert runs["items"][0]["model_version"]["version"] == "1.0.0"
 
     detail = client.get(f"{BASE}/runs/{run_id}", headers=h).json()
     assert detail["result"]["forecast"]["models"] and detail["run"]["market"] == "SPY"
+    assert detail["result"]["modelVersion"]["name"] == "next-day"
 
     r = client.patch(f"{BASE}/runs/{run_id}", json={"review_status": "reviewed", "notes": "Watch earnings"}, headers=h)
     assert r.status_code == 200 and r.json()["notes"] == "Watch earnings"
     assert client.patch(f"{BASE}/runs/{run_id}", json={"review_status": "approved"}, headers=h).status_code == 422
 
-    assert client.delete(f"{BASE}/runs/{run_id}", headers=h).status_code == 204
-    assert client.get(f"{BASE}/runs/{run_id}", headers=h).status_code == 404
+    # No delete: runs are permanent. Archive hides it from the default list only.
+    assert client.delete(f"{BASE}/runs/{run_id}", headers=h).status_code == 405
+    r = client.patch(f"{BASE}/runs/{run_id}", json={"archived": True}, headers=h)
+    assert r.status_code == 200 and r.json()["archived_at"] is not None
+    assert client.get(BASE + "/runs", headers=h).json()["total"] == 0
+    assert client.get(BASE + "/runs", params={"archived": "archived"}, headers=h).json()["total"] == 1
+    assert client.get(BASE + "/runs", params={"archived": "all"}, headers=h).json()["total"] == 1
+    assert client.get(f"{BASE}/runs/{run_id}", headers=h).status_code == 200
+    r = client.patch(f"{BASE}/runs/{run_id}", json={"archived": False}, headers=h)
+    assert r.json()["archived_at"] is None
+
+
+def test_saved_forecasts_cannot_be_changed_or_deleted(client):
+    from app.db import SessionLocal
+    from app.models import PermanentRecordError, PredictionRun
+
+    h = admin_headers(client)
+    run_id = client.get(BASE + "/live/AAPL", params={"market": "none"}, headers=h).json()["runId"]
+    with SessionLocal() as db:
+        run = db.get(PredictionRun, run_id)
+        run.forecast_price += 1
+        with pytest.raises(PermanentRecordError, match="forecast_price"):
+            db.commit()
+        db.rollback()
+
+        run = db.get(PredictionRun, run_id)
+        run.actual_close = 100.0          # first real close: allowed
+        db.commit()
+        run.actual_close = 101.0          # replacing it: not allowed
+        with pytest.raises(PermanentRecordError, match="real close"):
+            db.commit()
+        db.rollback()
+
+        db.delete(db.get(PredictionRun, run_id))
+        with pytest.raises(PermanentRecordError, match="archive"):
+            db.commit()
+
+
+def test_model_versions_and_version_bump_guard(client, monkeypatch):
+    from app.predictor import adapter
+
+    h = admin_headers(client)
+    client.get(BASE + "/live/AAPL", params={"market": "none"}, headers=h)
+    versions = client.get(BASE + "/model-versions", headers=h).json()
+    assert len(versions) == 1
+    v = versions[0]
+    assert (v["name"], v["version"], v["current"], v["runs"]) == ("next-day", "1.0.0", True, 1)
+    assert v["settings"]["models"]["Ridge regression"]["alpha"] == 10.0
+    assert client.get(BASE + "/runs", params={"model_version_id": v["id"]}, headers=h).json()["total"] == 1
+    assert client.get(BASE + "/runs", params={"model_version_id": v["id"] + 1}, headers=h).json()["total"] == 0
+
+    # Settings changed without a version bump: refuse to save
+    predictor = adapter.get_predictor()
+    changed = {**predictor.settings(), "minRows": 301}
+    monkeypatch.setattr(type(predictor), "settings", lambda self: changed)
+    r = client.get(BASE + "/live/AAPL", params={"market": "none"}, headers=h)
+    assert r.status_code == 409 and "Bump its version" in r.json()["detail"]
+
+    # With the bump, a second version is recorded and runs are kept apart
+    monkeypatch.setattr(type(predictor), "version", "1.1.0")
+    assert client.get(BASE + "/live/AAPL", params={"market": "none"}, headers=h).status_code == 200
+    versions = client.get(BASE + "/model-versions", headers=h).json()
+    assert [(x["version"], x["current"], x["runs"]) for x in versions] == [("1.1.0", True, 1), ("1.0.0", False, 1)]
 
 
 def test_upload_run(client):
@@ -90,18 +154,26 @@ def test_check_actuals_scores_due_runs(client, fake_market):
     run_id = client.get(BASE + "/live/MSFT", params={"market": "none"}, headers=h).json()["runId"]
 
     # Pretend the forecast day was last week, then serve a "real" close for it
+    from sqlalchemy import update
+
     from app.db import SessionLocal
     from app.models import PredictionRun
 
     with SessionLocal() as db:
-        run = db.get(PredictionRun, run_id)
-        run.next_date = date.today() - timedelta(days=7)
-        target, last_close = run.next_date, run.last_close
+        # A Core UPDATE skips the permanent-record guard on purpose: tests only
+        target = date.today() - timedelta(days=7)
+        db.execute(update(PredictionRun).where(PredictionRun.id == run_id).values(next_date=target))
         db.commit()
+        last_close = db.get(PredictionRun, run_id).last_close
 
     fake_market.frames["MSFT"] = pd.DataFrame({"Close": [last_close * 1.01]}, index=[pd.Timestamp(target)])
 
+    client.patch(f"{BASE}/runs/{run_id}", json={"archived": True}, headers=h)   # archived runs are still scored
     r = client.post(BASE + "/runs/check", headers=h).json()
     assert r["updated"] == 1
-    runs = client.get(BASE + "/runs", headers=h).json()
+    runs = client.get(BASE + "/runs", params={"archived": "all"}, headers=h).json()
     assert runs["items"][0]["score"] is not None and runs["trackRecord"]["scored"] == 1
+    # ...and stay in the track record even when the list hides them
+    assert client.get(BASE + "/runs", headers=h).json()["trackRecord"]["scored"] == 1
+    v = client.get(BASE + "/model-versions", headers=h).json()[0]
+    assert v["trackRecord"]["scored"] == 1

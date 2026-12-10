@@ -91,8 +91,11 @@ export class PredictorComponent {
     const r = this.result();
     if (!r) return '';
     const saved = r.runId ? ` · saved as run #${r.runId}` : '';
-    if (r.source === 'live') return `${r.ticker}${r.market ? ' vs ' + r.market : ''} · live data${saved}`;
-    return r.source === 'demo' ? 'Demo data (synthetic, with a planted signal) · not saved' : `Uploaded data${saved}`;
+    const model = r.modelVersion ? ` · model ${r.modelVersion.name} v${r.modelVersion.version}` : '';
+    if (r.source === 'live') return `${r.ticker}${r.market ? ' vs ' + r.market : ''} · live data${saved}${model}`;
+    return r.source === 'demo'
+      ? `Demo data (synthetic, with a planted signal) · not saved${model}`
+      : `Uploaded data${saved}${model}`;
   });
 
   /** Best non-baseline model by walk-forward error. */

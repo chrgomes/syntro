@@ -24,6 +24,9 @@ N_SPLITS = 5
 NAIVE = "Naive (no change)"
 HISTORY_DAYS = 250
 MIN_ROWS = 300
+HOLDOUT_FRACTION = 0.2      # last 20% of history is never used for factor selection
+KEEP_THRESHOLD = 0.001      # a factor group is kept if dropping it raises error by > 0.1%
+RANGE_Z = 1.96              # 95% forecast range
 
 
 # ---------------------------------------------------------------- data loading
@@ -258,14 +261,33 @@ def build_features(stock, market=None):
 
 
 # ---------------------------------------------------------------- models
+MODEL_PARAMS = {
+    "Ridge regression": {"alpha": 10.0, "standardize": True},
+    "Gradient boosting": {"n_estimators": 200, "max_depth": 3, "learning_rate": 0.03, "subsample": 0.8,
+                          "random_state": 0},
+}
+
+
 def make_models(names=None):
+    ridge, gbr = MODEL_PARAMS["Ridge regression"], MODEL_PARAMS["Gradient boosting"]
     all_models = {
-        "Ridge regression": lambda: make_pipeline(StandardScaler(), Ridge(alpha=10.0)),
-        "Gradient boosting": lambda: GradientBoostingRegressor(
-            n_estimators=200, max_depth=3, learning_rate=0.03, subsample=0.8, random_state=0
-        ),
+        "Ridge regression": lambda: make_pipeline(StandardScaler(), Ridge(alpha=ridge["alpha"])),
+        "Gradient boosting": lambda: GradientBoostingRegressor(**gbr),
     }
     return {k: f() for k, f in all_models.items() if names is None or k in names}
+
+
+def settings() -> dict:
+    """Everything that shapes a forecast, recorded with each model version."""
+    return {
+        "models": MODEL_PARAMS,
+        "walkForwardSplits": N_SPLITS,
+        "minRows": MIN_ROWS,
+        "holdoutFraction": HOLDOUT_FRACTION,
+        "factorKeepThreshold": KEEP_THRESHOLD,
+        "rangeZ": RANGE_Z,
+        "target": "next-day return",
+    }
 
 
 def evaluate(data, feature_cols, names=None, keep_last_fold=False):
@@ -336,8 +358,8 @@ def forecast(features, feature_cols, resid_std):
         out.append({
             "model": name,
             "price": last_close * (1 + pred_ret),
-            "low": last_close * (1 + pred_ret - 1.96 * sd),
-            "high": last_close * (1 + pred_ret + 1.96 * sd),
+            "low": last_close * (1 + pred_ret - RANGE_Z * sd),
+            "high": last_close * (1 + pred_ret + RANGE_Z * sd),
             "expectedReturn": pred_ret,
         })
     return last_close, out
@@ -364,10 +386,10 @@ def run_prediction(stock: pd.DataFrame, market: pd.DataFrame | None, source: str
     scores_all, _, _ = evaluate(labelled, all_cols)
 
     # 2) Factor test on the first 80%, holdout on the last 20%
-    split = int(len(labelled) * 0.8)
+    split = int(len(labelled) * (1 - HOLDOUT_FRACTION))
     dev, holdout = labelled.iloc[:split], labelled.iloc[split:]
     importance = group_importance(dev, all_cols, groups)
-    keep = [g for g, ch in importance.items() if ch > 0.001]
+    keep = [g for g, ch in importance.items() if ch > KEEP_THRESHOLD]
 
     holdout_result = None
     feature_cols = all_cols

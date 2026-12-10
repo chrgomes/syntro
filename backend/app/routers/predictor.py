@@ -1,33 +1,39 @@
 """
-Admin Predictor API: next-day stock forecasts with honest evaluation, saved run history,
-and scoring of past forecasts against real closes. Research tool only, admin sign-in required.
+Admin Predictor API: next-day stock forecasts with honest evaluation, a permanent run
+history tagged by model version, and scoring of past forecasts against real closes.
+Research tool only, admin sign-in required.
 
-  GET    /api/admin/predictor/status            which data sources are enabled
+  GET    /api/admin/predictor/status            data provider, model, optional sources
   GET    /api/admin/predictor/demo              synthetic demo (not saved)
-  GET    /api/admin/predictor/live/{ticker}     live run from Yahoo Finance (saved)
+  GET    /api/admin/predictor/live/{ticker}     live run from the market data provider (saved)
   POST   /api/admin/predictor/upload            run on uploaded CSVs (saved)
   GET    /api/admin/predictor/quote/{ticker}    latest quote (cached 30 s)
+  GET    /api/admin/predictor/model-versions    every model version with its track record
   GET    /api/admin/predictor/runs              run history + track record
   GET    /api/admin/predictor/runs/{id}         one run with its full dashboard payload
-  PATCH  /api/admin/predictor/runs/{id}         review status and notes
-  DELETE /api/admin/predictor/runs/{id}
+  PATCH  /api/admin/predictor/runs/{id}         review status, notes, archive / restore
   POST   /api/admin/predictor/runs/check        fill in real closes for due live runs
+
+Runs are permanent: there is no delete. Archiving hides a run from the default list but
+never from the track record, so results can't be improved by hiding misses.
 """
 from __future__ import annotations
 
 from datetime import date, datetime
 from functools import lru_cache
+from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import AdminUser, PredictionRun, now
-from ..predictor import service
-from ..predictor.engine import read_csv_bytes, run_demo, run_prediction
 from ..marketdata import MarketDataError, get_provider, market_data
+from ..models import AdminUser, ModelVersion, PredictionRun, now
+from ..predictor import service
+from ..predictor.adapter import ModelVersionMismatch, ensure_version, get_predictor, tag
+from ..predictor.engine import read_csv_bytes, run_demo
 from ..predictor.market_data import alpha_vantage_key, load_live_data
 from ..security import require_admin
 
@@ -40,6 +46,12 @@ ALLOWED_PERIODS = {"3y", "5y", "10y"}
 
 
 # ---------- schemas ----------
+class ModelVersionRef(BaseModel):
+    id: int
+    name: str
+    version: str
+
+
 class RunSummary(BaseModel):
     id: int
     created_at: datetime
@@ -51,6 +63,7 @@ class RunSummary(BaseModel):
     next_date: date
     last_close: float
     model: str
+    model_version: ModelVersionRef
     forecast_price: float
     forecast_low: float
     forecast_high: float
@@ -59,6 +72,7 @@ class RunSummary(BaseModel):
     review_status: str
     notes: str
     actual_close: float | None
+    archived_at: datetime | None
     score: dict | None = None
 
 
@@ -73,6 +87,16 @@ class RunList(BaseModel):
 class RunUpdate(BaseModel):
     review_status: str | None = Field(default=None, max_length=20)
     notes: str | None = Field(default=None, max_length=4000)
+    archived: bool | None = None
+
+
+class ModelVersionOut(ModelVersionRef):
+    description: str
+    settings: dict
+    created_at: datetime
+    current: bool
+    runs: int
+    trackRecord: dict
 
 
 def _summary(run: PredictionRun) -> RunSummary:
@@ -82,8 +106,22 @@ def _summary(run: PredictionRun) -> RunSummary:
     return out
 
 
+def _record(runs: list[PredictionRun]) -> dict:
+    return service.summarize_scores([{"score": _summary(r).score} for r in runs if r.actual_close is not None])
+
+
+def _predict(stock, market, source: str) -> dict:
+    return get_predictor().predict(stock, market, source)
+
+
 def _save(db: Session, user: AdminUser, result: dict, label: str) -> dict:
-    run = PredictionRun(**service.run_fields(result, label), created_by_id=user.id)
+    try:
+        version = ensure_version(db, get_predictor())
+    except ModelVersionMismatch as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc)) from exc
+    result = tag(result, version)
+    run = PredictionRun(**service.run_fields(result, label), model_version_id=version.id, created_by_id=user.id)
     db.add(run)
     db.commit()
     return {**result, "runId": run.id}
@@ -92,14 +130,20 @@ def _save(db: Session, user: AdminUser, result: dict, label: str) -> dict:
 # ---------- predictions ----------
 @lru_cache(maxsize=1)
 def _demo() -> dict:
-    return {**run_demo(), "sources": ["Synthetic demo data with a planted signal"]}
+    p = get_predictor()
+    return {**run_demo(), "sources": ["Synthetic demo data with a planted signal"],
+            "modelVersion": {"id": None, "name": p.name, "version": p.version}}
 
 
 @router.get("/status", dependencies=auth)
 def predictor_status():
-    provider = get_provider()
-    return {"marketData": {"name": provider.name, "label": provider.label},
-            "yahooFinance": provider.name == "yahoo", "alphaVantageSentiment": alpha_vantage_key() is not None}
+    provider, predictor = get_provider(), get_predictor()
+    return {
+        "marketData": {"name": provider.name, "label": provider.label},
+        "model": {"name": predictor.name, "version": predictor.version},
+        "yahooFinance": provider.name == "yahoo",
+        "alphaVantageSentiment": alpha_vantage_key() is not None,
+    }
 
 
 @router.get("/demo", dependencies=auth)
@@ -120,7 +164,7 @@ def live(
     market_ticker = None if market.strip().lower() in ("", "none") else market
     try:
         stock_df, market_df, sources = load_live_data(market_data(db), ticker, market_ticker, period)
-        result = run_prediction(stock_df, market_df, "live")
+        result = _predict(stock_df, market_df, "live")
     except MarketDataError as exc:
         raise HTTPException(404 if "No price data" in str(exc) else 400, str(exc)) from exc
     except ValueError as exc:
@@ -155,7 +199,7 @@ async def upload(
         if market is not None and market.filename:
             market_df = read_csv_bytes(await _read(market, "Market"), market.filename)
             sources.append(f"Uploaded market file {market.filename}")
-        result = await run_in_threadpool(run_prediction, stock_df, market_df, "upload")
+        result = await run_in_threadpool(_predict, stock_df, market_df, "upload")
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return _save(db, user, {**result, "sources": sources}, stock.filename or "Uploaded CSV")
@@ -169,11 +213,31 @@ def quote(ticker: str):
         raise HTTPException(404, str(exc)) from exc
 
 
+# ---------- model versions ----------
+@router.get("/model-versions", response_model=list[ModelVersionOut], dependencies=auth)
+def model_versions(db: Session = Depends(get_db)):
+    current = get_predictor()
+    counts = dict(db.execute(select(PredictionRun.model_version_id, func.count())
+                             .group_by(PredictionRun.model_version_id)).all())
+    out = []
+    for v in db.scalars(select(ModelVersion).order_by(ModelVersion.created_at.desc(), ModelVersion.id.desc())):
+        scored = db.scalars(select(PredictionRun).where(PredictionRun.model_version_id == v.id,
+                                                        PredictionRun.actual_close.is_not(None))).all()
+        out.append(ModelVersionOut(
+            id=v.id, name=v.name, version=v.version, description=v.description, settings=v.settings,
+            created_at=v.created_at, current=(v.name, v.version) == (current.name, current.version),
+            runs=counts.get(v.id, 0), trackRecord=_record(scored),
+        ))
+    return out
+
+
 # ---------- history ----------
 @router.get("/runs", response_model=RunList, dependencies=auth)
 def list_runs(
     ticker: str | None = Query(default=None, max_length=15),
     review_status: str | None = Query(default=None, max_length=20),
+    model_version_id: int | None = Query(default=None, ge=1),
+    archived: Literal["active", "archived", "all"] = Query(default="active"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=100),
     db: Session = Depends(get_db),
@@ -183,15 +247,21 @@ def list_runs(
         stmt = stmt.where(PredictionRun.ticker == ticker.strip().upper())
     if review_status:
         stmt = stmt.where(PredictionRun.review_status == review_status)
-    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-    rows = db.scalars(stmt.order_by(PredictionRun.created_at.desc()).offset((page - 1) * page_size)
-                      .limit(page_size)).all()
-    items = [_summary(r) for r in rows]
+    if model_version_id:
+        stmt = stmt.where(PredictionRun.model_version_id == model_version_id)
 
-    # Track record over every scored run matching the filters, not just this page
-    scored_rows = db.scalars(stmt.where(PredictionRun.actual_close.is_not(None))).all()
-    record = service.summarize_scores([{"score": _summary(r).score} for r in scored_rows])
-    return RunList(items=items, total=total, page=page, page_size=page_size, trackRecord=record)
+    # Track record over every scored run matching the filters, archived ones included
+    record = _record(db.scalars(stmt.where(PredictionRun.actual_close.is_not(None))).all())
+
+    if archived == "active":
+        stmt = stmt.where(PredictionRun.archived_at.is_(None))
+    elif archived == "archived":
+        stmt = stmt.where(PredictionRun.archived_at.is_not(None))
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    rows = db.scalars(stmt.order_by(PredictionRun.created_at.desc(), PredictionRun.id.desc())
+                      .offset((page - 1) * page_size).limit(page_size)).all()
+    return RunList(items=[_summary(r) for r in rows], total=total, page=page, page_size=page_size,
+                   trackRecord=record)
 
 
 @router.get("/runs/{run_id}", dependencies=auth)
@@ -199,7 +269,11 @@ def get_run(run_id: int, db: Session = Depends(get_db)):
     run = db.get(PredictionRun, run_id)
     if not run:
         raise HTTPException(404, "Run not found")
-    return {"run": _summary(run), "result": {**run.result, "runId": run.id}}
+    version = run.model_version
+    return {"run": _summary(run), "result": {
+        **run.result, "runId": run.id,
+        "modelVersion": {"id": version.id, "name": version.name, "version": version.version},
+    }}
 
 
 @router.patch("/runs/{run_id}", response_model=RunSummary, dependencies=auth)
@@ -213,23 +287,15 @@ def update_run(run_id: int, body: RunUpdate, db: Session = Depends(get_db)):
         run.review_status = body.review_status
     if body.notes is not None:
         run.notes = body.notes
+    if body.archived is not None and body.archived != (run.archived_at is not None):
+        run.archived_at = now() if body.archived else None
     db.commit()
     return _summary(run)
 
 
-@router.delete("/runs/{run_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=auth)
-def delete_run(run_id: int, db: Session = Depends(get_db)):
-    run = db.get(PredictionRun, run_id)
-    if not run:
-        raise HTTPException(404, "Run not found")
-    db.delete(run)
-    db.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
 @router.post("/runs/check", dependencies=auth)
 def check_actuals(db: Session = Depends(get_db)):
-    """Look up the real close for live runs whose forecast day has passed."""
+    """Look up the real close for live runs whose forecast day has passed (archived ones too)."""
     md = market_data(db)
     due = db.scalars(select(PredictionRun).where(
         PredictionRun.source == "live",

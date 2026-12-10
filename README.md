@@ -163,6 +163,9 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 
 - Next-day price forecasts for any ticker, using live daily data from Yahoo Finance (no key) and optional
   news sentiment from Alpha Vantage (`ALPHAVANTAGE_API_KEY`). CSV upload works too.
+- Market data goes through one adapter (`app/marketdata/`). Every daily price it fetches is saved in
+  `price_bars`, so history builds up and forecasts and real-close checks still work from saved prices when
+  Yahoo is down (the sources line says so). `MARKET_DATA_PROVIDER=fake` gives synthetic prices for offline work.
 - Every forecast is tested against a "no change" baseline with walk-forward validation, a factor test and an
   untouched holdout, so the page says plainly when there is no edge.
 - Candlestick chart with volume and detected patterns (engulfing, morning/evening star, hammer, shooting star,
@@ -170,6 +173,13 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 - **Forecast history** (`/admin/predictor/history`): live and uploaded runs are saved in the `prediction_runs`
   table. "Check real closes" fills in the actual price once the forecast day has passed and scores each run
   (beat naive, direction, inside the 95% range), with a running track record, review status and notes.
+- **History is permanent.** Runs can't be deleted, and what a run forecast can't be changed after it is saved;
+  only review status, notes, the one-time real close and the archive flag can. Archiving hides a run from the
+  default list but keeps it in the track record, so hiding a miss can't improve the numbers.
+- **Model versions.** Each run records the model version that made it (`model_versions`), and the history
+  page filters and scores by version. To change the model, edit it and bump `version` in
+  `app/predictor/adapter.py`: if its settings change without a bump, saving a run fails with a message
+  saying so. Code changes the settings don't capture (a new feature, say) need a bump too.
 - It's a research tool, not investment advice, and it places no trades. `yfinance` is an unofficial Yahoo
   client: keep it updated (`pip install -U yfinance`) and don't rely on it for production trading.
 
@@ -202,5 +212,6 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET | `/api/admin/predictor/live/{ticker}?market=&period=` | Live forecast (saved as a run) |
 | POST | `/api/admin/predictor/upload` | Forecast from uploaded CSVs (saved) |
 | GET | `/api/admin/predictor/demo`, `/quote/{ticker}`, `/status` | Demo, live quote, enabled sources |
-| GET/PATCH/DELETE | `/api/admin/predictor/runs[/{id}]` | Forecast history, review, notes |
+| GET/PATCH | `/api/admin/predictor/runs[/{id}]?archived=&model_version_id=` | Forecast history, review, notes, archive |
+| GET | `/api/admin/predictor/model-versions` | Model versions with their track records |
 | POST | `/api/admin/predictor/runs/check` | Score due runs against real closes |
