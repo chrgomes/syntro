@@ -8,7 +8,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
     <header class="nav">
       <div class="bar">
         <a class="logo" routerLink="/" aria-label="SYNTRO Capital home" (click)="open.set(false)">
-          <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M3 22 L11 8 L19 18 L27 5" fill="none" stroke="#8fd3ff" stroke-width="2.4" stroke-linejoin="round"/><circle cx="19" cy="18" r="3.4" fill="#ff5c8a"/></svg>
+          <img src="brand/syntro-mark-white.png" width="32" height="32" alt="">
           SYNTRO <small>Capital</small>
         </a>
         <button class="tog" type="button" aria-controls="main-menu" [attr.aria-expanded]="open()" (click)="open.set(!open())">Menu</button>

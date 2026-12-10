@@ -1,6 +1,29 @@
-"""Runtime settings, read from environment variables (see .env.example)."""
+"""Runtime settings, read from environment variables (see .env.example).
+
+For running on your own computer, the same variables can live in `backend/.env`;
+it is read at start-up, and real environment variables still win.
+"""
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
+
+
+def _load_env_file(path: Path) -> None:
+    """Minimal KEY=VALUE reader (no extra dependency). Ignores blanks and # comments."""
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key, value = key.strip(), value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        os.environ.setdefault(key, value)
+
+
+_load_env_file(Path(os.getenv("SYNTRO_ENV_FILE", Path(__file__).resolve().parent.parent / ".env")))
 
 
 def _bool(name: str, default: bool = False) -> bool:

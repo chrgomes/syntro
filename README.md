@@ -12,21 +12,116 @@ syntro-app/
 │   │   ├── spam.py         timing tokens, honeypot, rate limiting
 │   │   ├── mailer.py       new-inquiry email notifications (SMTP)
 │   │   ├── security.py     password hashing, JWT admin sessions
-│   │   ├── seed.py         tables, categories, first admin, optional sample articles
+│   │   ├── seed.py         categories, settings keys, first admin, optional sample articles
 │   │   ├── predictor/      admin Predictor: engine, market data, run scoring
 │   │   └── routers/        public.py, contact.py, admin.py, predictor.py
-│   └── tests/test_api.py
+│   ├── migrations/     Alembic migrations (0001 = baseline schema)
+│   ├── .env.example    local settings (copy to backend/.env)
+│   └── tests/          API, predictor and migration tests
 ├── frontend/           Angular 19 (standalone components, signals)
+│   ├── public/brand/   logo marks (white, black) and icons
 │   └── src/app/
 │       ├── pages/          the 7 public pages + article detail + 404
 │       ├── admin/          sign-in, inquiries, articles, leadership, site settings, predictor/
 │       ├── shared/         header, footer, animated hero, article cards
 │       └── core/           API services, auth, SEO
-├── docker-compose.yml  MySQL + API + web (nginx)
-└── .env.example
+├── docker-compose.yml  optional: MySQL + API + web (nginx)
+└── .env.example        settings for the optional Docker setup
 ```
 
-## Run with Docker
+## Run on your computer (MySQL, no Docker)
+
+This is the main way to run SYNTRO. Everything stays on your machine: the API listens on
+`127.0.0.1` only, and the database is a MySQL server installed directly on your computer.
+
+### 1. Install the tools (once)
+
+| Tool | Windows | macOS |
+| --- | --- | --- |
+| Python 3.11+ | python.org installer (tick "Add to PATH") | `brew install python@3.12` |
+| Node 20+ | nodejs.org LTS installer | `brew install node@20` |
+| MySQL 8 | MySQL Installer → "Server only" | `brew install mysql && brew services start mysql` |
+
+### 2. Create the database (once)
+
+```bash
+mysql -u root -p
+```
+
+```sql
+CREATE DATABASE syntro CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'syntro'@'localhost' IDENTIFIED BY 'choose-a-strong-password';
+GRANT ALL PRIVILEGES ON syntro.* TO 'syntro'@'localhost';
+FLUSH PRIVILEGES;
+EXIT;
+```
+
+### 3. Set up the backend (once)
+
+```bash
+cd backend
+python -m venv .venv
+.venv\Scripts\activate            # Windows (macOS: source .venv/bin/activate)
+pip install -r requirements.txt
+copy .env.example .env             # Windows (macOS: cp .env.example .env)
+```
+
+Edit `backend/.env`: put your MySQL password in `DATABASE_URL`, generate a `SECRET_KEY`,
+and set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12+ characters). `backend/.env` is git-ignored.
+
+```bash
+alembic upgrade head               # creates the tables
+python -m app.seed                 # categories, settings keys and your admin login
+```
+
+Add `--samples` to the seed command to load the six sample articles as drafts.
+
+**Already have a SYNTRO database** created before migrations existed? Don't run
+`upgrade`; mark it as current instead, once: `alembic stamp 0001`.
+
+### 4. Start it (every time)
+
+Two terminals:
+
+```bash
+# terminal 1
+cd backend && .venv\Scripts\activate     # macOS: source .venv/bin/activate
+uvicorn app.main:app --reload            # API on http://127.0.0.1:8000
+
+# terminal 2
+cd frontend
+npm install                              # first time only
+npm start                                # site on http://localhost:4200
+```
+
+Sign in at http://localhost:4200/admin. API docs: http://127.0.0.1:8000/api/docs.
+
+### Changing the database later
+
+Every schema change goes through Alembic, so prediction history is never wiped:
+
+```bash
+alembic revision --autogenerate -m "short description"   # after editing models.py
+alembic upgrade head
+```
+
+Review each generated file before running it. `pytest` checks that migrations and models match.
+
+### Backups
+
+```bash
+mysqldump -u syntro -p --single-transaction syntro > syntro-backup.sql
+```
+
+### Tests
+
+```bash
+cd backend && pytest       # uses a temporary in-memory database; MySQL not needed
+```
+
+## Optional: run with Docker
+
+Docker is not required. If you ever want it, the compose file runs MySQL, the API and nginx:
 
 ```bash
 cp .env.example .env          # fill in SECRET_KEY, MySQL passwords, ADMIN_EMAIL/PASSWORD
@@ -35,28 +130,6 @@ docker compose exec api python -m app.seed --samples    # samples are unpublishe
 ```
 
 Open http://localhost:8080 for the site and http://localhost:8080/admin for the admin area.
-
-## Run locally for development
-
-Backend (Python 3.11+):
-
-```bash
-cd backend
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-export ADMIN_EMAIL=you@yourcompany.com ADMIN_PASSWORD='a-long-password'
-python -m app.seed --samples --publish      # SQLite file by default; publish samples for a demo
-uvicorn app.main:app --reload               # API docs at http://localhost:8000/api/docs
-pytest                                      # API tests
-```
-
-Frontend (Node 20+):
-
-```bash
-cd frontend
-npm install
-npm start          # http://localhost:4200, /api is proxied to :8000
-```
 
 ## What is implemented
 
@@ -107,7 +180,7 @@ npm start          # http://localhost:4200, /api is proxied to :8000
 - Publish a privacy policy page and link it from the contact consent text.
 - Have legal and regulatory disclosures reviewed by counsel.
 - The rate limiter is in-memory: with more than one API instance, move it to Redis.
-- `AUTO_CREATE_TABLES` creates tables on start-up. For schema changes later, add Alembic migrations.
+- Set `AUTO_CREATE_TABLES=false` and manage tables with Alembic (`alembic upgrade head`).
 
 ## API overview
 

@@ -8,7 +8,7 @@ import { AuthService } from '../core/auth';
   template: `
     <div class="admin">
       <aside aria-label="Admin">
-        <strong style="color:#fff;font-size:18px;padding:6px 12px 16px;letter-spacing:.06em">SYNTRO admin</strong>
+        <strong style="display:flex;align-items:center;gap:10px;color:#fff;font-size:18px;padding:6px 12px 16px;letter-spacing:.06em"><img src="brand/syntro-mark-white.png" width="28" height="28" alt="">SYNTRO admin</strong>
         <a routerLink="inquiries" routerLinkActive="active">Inquiries</a>
         <a routerLink="articles" routerLinkActive="active">Articles</a>
         <a routerLink="leadership" routerLinkActive="active">Leadership</a>
