@@ -1,0 +1,156 @@
+<div class="market chart-theme">
+  <div class="head">
+    <div>
+      <h1>Market</h1>
+      <p class="soft">Stocks you're watching and assessing: saved prices, live quotes, and the latest forecast for each. Research tool only, not investment advice.</p>
+    </div>
+    <div class="head-actions">
+      <span class="soft updated" aria-live="polite">
+        @if (refreshing()) { Refreshing prices… } @else if (refreshedAt()) { Prices refreshed {{ refreshedAt() | date: 'HH:mm' }} }
+      </span>
+      <button class="btn line sm" type="button" (click)="refresh()" [disabled]="refreshing()">Refresh</button>
+      <a routerLink="../predictor" class="btn line sm">Predictor</a>
+    </div>
+  </div>
+
+  @if (benchmarks().length) {
+    <section class="benchmarks" aria-label="Benchmarks">
+      @for (b of benchmarks(); track b.ticker) {
+        <div class="bench">
+          <div class="bench-top">
+            <span><b>{{ benchmarkName(b) }}</b><span class="soft bench-ticker">{{ b.ticker }}</span></span>
+            @let bc = dayChange(b.ticker, b.spark);
+            @if (bc !== null) {
+              <span class="chg" [class.up]="bc >= 0" [class.down]="bc < 0">{{ bc >= 0 ? '▲' : '▼' }} {{ bc | percent: '1.2-2' }}</span>
+            }
+          </div>
+          <div class="bench-bottom">
+            <span class="price">
+              @let bp = lastPrice(b.ticker, b.spark);
+              @if (bp !== null) { {{ bp | currency: currency(b.ticker) }} } @else { – }
+            </span>
+            <app-sparkline [points]="b.spark" />
+          </div>
+        </div>
+      }
+    </section>
+  }
+
+  <form class="toolbar add" (ngSubmit)="add()">
+    <div><label for="m-ticker">Add a stock</label>
+      <input id="m-ticker" name="ticker" placeholder="e.g. MSFT or SHOP.TO" maxlength="15" autocomplete="off"
+             [ngModel]="newTicker()" (ngModelChange)="newTicker.set($event.toUpperCase())" [disabled]="adding()"></div>
+    <div class="grow"><label for="m-note">Why you're watching it (optional)</label>
+      <input id="m-note" name="note" maxlength="300" placeholder="e.g. Waiting for Q3 margins"
+             [ngModel]="newNote()" (ngModelChange)="newNote.set($event)" [disabled]="adding()"></div>
+    <button class="btn ink sm" type="submit" [disabled]="!newTicker().trim() || adding()">{{ adding() ? 'Adding…' : 'Add to watchlist' }}</button>
+  </form>
+  @if (message()) { <p class="note" role="status">{{ message() }}</p> }
+  @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
+
+  <div class="scroll">
+    <table class="stack">
+      <thead>
+        <tr><th>Stock</th><th class="num">Price</th><th class="num">Today</th><th>3 months</th><th>Latest forecast</th><th>Track record</th><th><span class="sr-only">Actions</span></th></tr>
+      </thead>
+      <tbody>
+        @for (i of items(); track i.id) {
+          <tr class="click" [class.sel]="selectedId() === i.id" (click)="select(i)" (keyup.enter)="select(i)" tabindex="0"
+              [attr.aria-expanded]="selectedId() === i.id">
+            <td data-l="Stock"><b>{{ i.ticker }}</b>@if (i.note) { <span class="soft sub">{{ i.note }}</span> }</td>
+            <td data-l="Price" class="num">
+              @let ip = lastPrice(i.ticker, i.spark);
+              @if (ip !== null) { {{ ip | currency: currency(i.ticker) }} } @else { – }
+            </td>
+            <td data-l="Today" class="num">
+              @let ic = dayChange(i.ticker, i.spark);
+              @if (ic !== null) {
+                <span class="chg" [class.up]="ic >= 0" [class.down]="ic < 0">{{ ic >= 0 ? '▲' : '▼' }} {{ ic | percent: '1.2-2' }}</span>
+              } @else { – }
+            </td>
+            <td data-l="3 months">
+              <span class="trend">
+                <app-sparkline [points]="i.spark" />
+                @let pc = periodChange(i.spark);
+                @if (pc !== null) { <span class="soft">{{ pc >= 0 ? '+' : '' }}{{ pc | percent: '1.0-1' }}</span> }
+              </span>
+            </td>
+            <td data-l="Latest forecast">
+              @if (i.latestRun; as r) {
+                {{ r.forecast_price | currency: currency(i.ticker) }} <span class="soft">for {{ r.next_date | date: 'MMM d' }}</span>
+                <span class="sub">
+                  <span class="pill" [class]="'pill v-' + r.verdict">{{ verdictLabel[r.verdict] }}</span>
+                  @if (r.score; as s) {
+                    <span class="pill" [class.good]="s.beatNaive" [class.bad]="!s.beatNaive">{{ s.beatNaive ? 'Beat naive' : 'Missed' }}</span>
+                  } @else { <span class="soft"> awaiting close</span> }
+                </span>
+              } @else { <span class="soft">None yet</span> }
+            </td>
+            <td data-l="Track record">
+              @if (i.trackRecord.scored) {
+                {{ i.trackRecord.beatNaive | percent: '1.0-0' }} <span class="soft">beat naive · {{ i.trackRecord.scored }} scored</span>
+              } @else { <span class="soft">–</span> }
+            </td>
+            <td data-l="Actions" class="actions-cell">
+              <a class="btn line sm" [routerLink]="['../predictor']" [queryParams]="{ ticker: i.ticker }" (click)="$event.stopPropagation()">Forecast</a>
+              <button class="btn line sm" type="button" (click)="$event.stopPropagation(); remove(i)" [attr.aria-label]="'Stop watching ' + i.ticker">Remove</button>
+            </td>
+          </tr>
+        } @empty {
+          <tr><td colspan="7" class="soft">{{ loading() ? 'Loading…' : 'Nothing on the watchlist yet. Add a stock above to start tracking it.' }}</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  @if (selected(); as s) {
+    <section class="panel detail" [attr.aria-label]="s.ticker + ' detail'">
+      <div class="detail-head">
+        <h2>{{ s.ticker }}</h2>
+        <div class="detail-actions">
+          <a class="btn ink sm" [routerLink]="['../predictor']" [queryParams]="{ ticker: s.ticker }">Run a new forecast</a>
+          <button class="btn line sm" type="button" (click)="selectedId.set(null)">Close</button>
+        </div>
+      </div>
+
+      @if (chart(); as c) {
+        <app-candlestick-chart [points]="c.points" [forecast]="chartForecast()" [height]="340" />
+        <p class="note">{{ c.source }}@if (s.saved) { · {{ s.saved.days }} days saved since {{ s.saved.first | date: 'MMM y' }} }</p>
+        @if (c.stale) { <p class="err">Live prices are unavailable, so this chart uses saved prices.</p> }
+      } @else if (chartError()) {
+        <p class="err" role="alert">{{ chartError() }}</p>
+      } @else {
+        <p class="note">Loading chart…</p>
+      }
+
+      <div class="detail-grid">
+        <div>
+          <label for="m-edit-note">Note</label>
+          <textarea id="m-edit-note" rows="3" maxlength="300" [(ngModel)]="editNote" placeholder="Why you're watching it"></textarea>
+          <button class="btn line sm" type="button" style="margin-top:10px" (click)="saveNote(s)">Save note</button>
+        </div>
+        <div>
+          <h3>Recent forecasts</h3>
+          @if (recentRuns().length) {
+            <ul class="runs">
+              @for (r of recentRuns(); track r.id) {
+                <li>
+                  <a [routerLink]="['../predictor']" [queryParams]="{ run: r.id }">#{{ r.id }}</a>
+                  {{ r.forecast_price | currency: currency(s.ticker) }} for {{ r.next_date | date: 'MMM d, y' }}
+                  <span class="soft">· v{{ r.model_version.version }}</span>
+                  @if (r.score; as sc) {
+                    · <span [class.up]="sc.beatNaive" [class.down]="!sc.beatNaive">{{ sc.beatNaive ? 'beat naive' : 'missed' }}</span>
+                  }
+                  @if (r.archived_at) { <span class="pill">Archived</span> }
+                </li>
+              }
+            </ul>
+            <a routerLink="../predictor/history" class="note">All forecasts in history</a>
+          } @else {
+            <p class="note">No forecasts for {{ s.ticker }} yet.</p>
+          }
+        </div>
+      </div>
+    </section>
+  }
+</div>

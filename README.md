@@ -15,7 +15,7 @@ syntro-app/
 │   │   ├── seed.py         categories, settings keys, first admin, optional sample articles
 │   │   ├── marketdata/     market data adapter: Yahoo provider, saved daily prices
 │   │   ├── predictor/      admin Predictor: engine, model input, run scoring
-│   │   └── routers/        public.py, contact.py, admin.py, predictor.py
+│   │   └── routers/        public.py, contact.py, admin.py, predictor.py, market.py
 │   ├── migrations/     Alembic migrations (0001 = baseline schema, then one file per change)
 │   ├── .env.example    local settings (copy to backend/.env)
 │   └── tests/          API, predictor and migration tests
@@ -23,7 +23,7 @@ syntro-app/
 │   ├── public/brand/   logo marks (white, black) and icons
 │   └── src/app/
 │       ├── pages/          the 7 public pages + article detail + 404
-│       ├── admin/          sign-in, inquiries, articles, leadership, site settings, predictor/
+│       ├── admin/          sign-in, inquiries, articles, leadership, site settings, market/, predictor/
 │       ├── shared/         header, footer, animated hero, article cards
 │       └── core/           API services, auth, SEO
 ├── docker-compose.yml  optional: MySQL + API + web (nginx)
@@ -159,6 +159,16 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 - Admin inquiry management: filter by status, search, detail view, status workflow
   (New, In review, Replied, Closed, Spam), internal notes, delete, CSV export.
 
+**Market dashboard** (`/admin/market`, admin sign-in required):
+
+- A watchlist of the stocks you're watching and assessing, each with an optional note. Adding a ticker checks
+  it has prices and saves a year of them; removing it keeps its saved prices and forecasts.
+- Live quotes (refreshed every minute while the page is open), today's change, a three-month trend line, the
+  latest forecast and how it did, and each stock's track record. Benchmarks across the top
+  (`MARKET_BENCHMARKS`, default SPY, QQQ, IWM).
+- Opening a stock shows a one-year candlestick chart with the pending forecast's range, recent forecasts, and
+  a link to run a new one in the Predictor. Prices refresh on page load; if Yahoo is down, saved prices are used.
+
 **Admin Predictor** (`/admin/predictor`, admin sign-in required, never shown on the public site):
 
 - Next-day price forecasts for any ticker, using live daily data from Yahoo Finance (no key) and optional
@@ -215,3 +225,6 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET/PATCH | `/api/admin/predictor/runs[/{id}]?archived=&model_version_id=` | Forecast history, review, notes, archive |
 | GET | `/api/admin/predictor/model-versions` | Model versions with their track records |
 | POST | `/api/admin/predictor/runs/check` | Score due runs against real closes |
+| GET/POST/PATCH/DELETE | `/api/admin/market/watchlist[/{id}]` | Market dashboard watchlist |
+| POST | `/api/admin/market/refresh` | Fetch and save recent prices for the watchlist and benchmarks |
+| GET | `/api/admin/market/quotes?tickers=`, `/history/{ticker}?period=` | Live quotes, chart prices |

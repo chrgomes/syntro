@@ -1,4 +1,4 @@
-<div class="predictor">
+<div class="predictor chart-theme">
 <div class="page-head">
   <div>
     <h1>Predictor</h1>
@@ -10,6 +10,7 @@
 <div class="page">
   <app-data-panel
     [loading]="loading()"
+    [initialTicker]="ticker()"
     (runDemo)="runDemo()"
     (runUpload)="runUpload($event)"
     (runLive)="runLive($event)"

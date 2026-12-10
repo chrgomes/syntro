@@ -1,0 +1,43 @@
+.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.head h1 { margin-bottom: 6px; }
+.head p { margin: 0 0 18px; max-width: 62ch; }
+.head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.updated { font-size: 13px; }
+
+.benchmarks { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 22px; }
+.bench { background: var(--panel); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+.bench-top, .bench-bottom { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.bench .price { font-size: 22px; font-weight: 600; }
+.bench-ticker { margin-left: 6px; }
+
+.add .grow { flex: 1 1 260px; }
+.add .grow input { width: 100%; min-width: 0; }
+.add input#m-ticker { min-width: 160px; }
+.add input#m-ticker:not(:placeholder-shown) { text-transform: uppercase; }
+
+.num { text-align: right; white-space: nowrap; }
+.sub { display: block; font-size: 13px; margin-top: 2px; }
+.trend { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.chg { font-weight: 600; white-space: nowrap; }
+.up { color: var(--positive); }
+.down { color: var(--negative); }
+.actions-cell { white-space: nowrap; text-align: right; }
+.actions-cell .btn + .btn { margin-left: 6px; }
+tr.click { cursor: pointer; }
+tr.sel { background: var(--accent-soft); }
+
+.pill.good, .pill.v-good { background: color-mix(in srgb, #1f8a5b 18%, transparent); border-color: transparent; }
+.pill.bad { background: color-mix(in srgb, var(--err) 14%, transparent); border-color: transparent; }
+.pill.v-warn { background: color-mix(in srgb, #d98a00 20%, transparent); border-color: transparent; }
+.pill.v-bad { background: transparent; }
+
+.detail-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.detail-head h2 { font-size: 24px; font-weight: 600; margin: 0; }
+.detail-actions { display: flex; gap: 10px; }
+.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; margin-top: 18px; }
+.detail-grid h3 { font-size: 16px; font-weight: 600; margin: 0 0 8px; }
+.runs { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 6px; font-size: 14px; }
+
+@media (max-width: 600px) {
+  .num, .actions-cell { text-align: left; }
+}

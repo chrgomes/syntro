@@ -1,0 +1,234 @@
+"""
+Admin market dashboard API: the watchlist of stocks being watched and assessed, saved price
+history, live quotes, and the latest forecast for each stock. Admin sign-in required.
+
+  GET    /api/admin/market/watchlist             watchlist + benchmarks from saved data (no network)
+  POST   /api/admin/market/watchlist             add a ticker (checks it has prices, saves a year)
+  PATCH  /api/admin/market/watchlist/{id}        edit the note
+  DELETE /api/admin/market/watchlist/{id}        stop watching (saved prices and forecasts stay)
+  POST   /api/admin/market/refresh               fetch recent prices for every watched ticker
+  GET    /api/admin/market/quotes?tickers=A,B    live quotes (cached 30 s by the provider)
+  GET    /api/admin/market/history/{ticker}      daily bars for a chart (saved as they're fetched)
+"""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
+
+import pandas as pd
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import settings
+from ..db import get_db
+from ..marketdata import MarketDataError, get_provider, market_data, validate_ticker
+from ..models import PredictionRun, WatchlistItem, now
+from ..predictor import service
+from ..security import require_admin
+
+router = APIRouter(prefix="/api/admin/market", tags=["admin: market"], dependencies=[Depends(require_admin)])
+
+SPARK_DAYS = 63            # about three months of trading days
+MAX_QUOTES = 30
+WORKERS = 4                # parallel provider calls; stay polite to Yahoo
+CHART_PERIODS = ("3mo", "6mo", "1y", "2y", "5y")
+
+
+# ---------- schemas ----------
+class WatchlistIn(BaseModel):
+    ticker: str = Field(min_length=1, max_length=15)
+    note: str = Field(default="", max_length=300)
+
+
+class WatchlistPatch(BaseModel):
+    note: str = Field(max_length=300)
+
+
+# ---------- helpers ----------
+def _spark(md, ticker: str) -> list[dict]:
+    start = date.today() - timedelta(days=SPARK_DAYS * 7 // 5 + 10)
+    frame = md.stored(ticker, start).tail(SPARK_DAYS)
+    return [{"date": d.strftime("%Y-%m-%d"), "close": float(c)} for d, c in frame["Close"].items()]
+
+
+def _latest_runs(db: Session, tickers: list[str]) -> dict[str, PredictionRun]:
+    """Newest live run per ticker, archived ones included (the record is permanent)."""
+    if not tickers:
+        return {}
+    latest: dict[str, PredictionRun] = {}
+    rows = db.scalars(select(PredictionRun).where(PredictionRun.ticker.in_(tickers))
+                      .order_by(PredictionRun.created_at.desc(), PredictionRun.id.desc()))
+    for run in rows:
+        latest.setdefault(run.ticker, run)
+    return latest
+
+
+def _records(db: Session, tickers: list[str]) -> dict[str, dict]:
+    if not tickers:
+        return {}
+    by_ticker: dict[str, list[dict]] = {t: [] for t in tickers}
+    for r in db.scalars(select(PredictionRun).where(PredictionRun.ticker.in_(tickers),
+                                                    PredictionRun.actual_close.is_not(None))):
+        by_ticker[r.ticker].append({"score": service.score(r.last_close, r.forecast_price, r.forecast_low,
+                                                           r.forecast_high, r.actual_close)})
+    return {t: service.summarize_scores(runs) for t, runs in by_ticker.items()}
+
+
+def _run_brief(run: PredictionRun | None) -> dict | None:
+    if run is None:
+        return None
+    return {
+        "id": run.id, "created_at": run.created_at, "last_date": run.last_date, "next_date": run.next_date,
+        "last_close": run.last_close, "model": run.model, "forecast_price": run.forecast_price,
+        "forecast_low": run.forecast_low, "forecast_high": run.forecast_high, "verdict": run.verdict,
+        "actual_close": run.actual_close, "archived": run.archived_at is not None,
+        "model_version": {"id": run.model_version.id, "name": run.model_version.name,
+                          "version": run.model_version.version},
+        "score": service.score(run.last_close, run.forecast_price, run.forecast_low, run.forecast_high,
+                               run.actual_close),
+    }
+
+
+def _item(item: WatchlistItem, md, coverage: dict, latest: dict, records: dict) -> dict:
+    cov = coverage.get(item.ticker)
+    return {
+        "id": item.id, "ticker": item.ticker, "note": item.note, "added_at": item.added_at,
+        "saved": {"days": cov["days"], "first": cov["first"], "last": cov["last"]} if cov else None,
+        "spark": _spark(md, item.ticker),
+        "latestRun": _run_brief(latest.get(item.ticker)),
+        "trackRecord": records.get(item.ticker, {"scored": 0}),
+    }
+
+
+def _get_item(db: Session, item_id: int) -> WatchlistItem:
+    item = db.get(WatchlistItem, item_id)
+    if not item:
+        raise HTTPException(404, "Not on the watchlist")
+    return item
+
+
+def _benchmarks() -> list[str]:
+    out = []
+    for t in settings.market_benchmarks:
+        try:
+            out.append(validate_ticker(t))
+        except MarketDataError:
+            continue
+    return out
+
+
+# ---------- watchlist ----------
+@router.get("/watchlist")
+def watchlist(db: Session = Depends(get_db)):
+    md = market_data(db)
+    items = db.scalars(select(WatchlistItem).order_by(WatchlistItem.added_at, WatchlistItem.id)).all()
+    tickers = [i.ticker for i in items]
+    coverage = md.coverage(tickers + _benchmarks())
+    latest, records = _latest_runs(db, tickers), _records(db, tickers)
+    return {
+        "provider": {"name": md.provider.name, "label": md.provider.label},
+        "benchmarks": [{"ticker": t, "spark": _spark(md, t), "saved": coverage.get(t)} for t in _benchmarks()],
+        "items": [_item(i, md, coverage, latest, records) for i in items],
+    }
+
+
+@router.post("/watchlist", status_code=status.HTTP_201_CREATED)
+def add_to_watchlist(body: WatchlistIn, db: Session = Depends(get_db)):
+    try:
+        ticker = validate_ticker(body.ticker)
+    except MarketDataError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if db.scalar(select(WatchlistItem).where(WatchlistItem.ticker == ticker)):
+        raise HTTPException(409, f"{ticker} is already on the watchlist.")
+    md = market_data(db)
+    try:
+        md.history(ticker, "1y")       # checks the symbol has prices, and saves a year of them
+    except MarketDataError as exc:
+        raise HTTPException(404 if "No price data" in str(exc) else 502, str(exc)) from exc
+    item = WatchlistItem(ticker=ticker, note=body.note.strip())
+    db.add(item)
+    db.commit()
+    return _item(item, md, md.coverage([ticker]), _latest_runs(db, [ticker]), _records(db, [ticker]))
+
+
+@router.patch("/watchlist/{item_id}")
+def edit_watchlist_item(item_id: int, body: WatchlistPatch, db: Session = Depends(get_db)):
+    item = _get_item(db, item_id)
+    item.note = body.note.strip()
+    db.commit()
+    md = market_data(db)
+    return _item(item, md, md.coverage([item.ticker]), _latest_runs(db, [item.ticker]),
+                 _records(db, [item.ticker]))
+
+
+@router.delete("/watchlist/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_from_watchlist(item_id: int, db: Session = Depends(get_db)):
+    db.delete(_get_item(db, item_id))
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ---------- live data ----------
+@router.post("/refresh")
+def refresh(db: Session = Depends(get_db)):
+    """Fetch recent bars for every watched ticker and benchmark, in parallel, and save them."""
+    md = market_data(db)
+    tickers = list(dict.fromkeys([i.ticker for i in db.scalars(select(WatchlistItem))] + _benchmarks()))
+    coverage = md.coverage(tickers)
+    # A year for tickers with little saved history, otherwise the last month is enough
+    periods = {t: "1mo" if (coverage.get(t) or {}).get("days", 0) >= 200 else "1y" for t in tickers}
+
+    def fetch(ticker: str):
+        try:
+            return ticker, md.provider.history(ticker, periods[ticker]), None
+        except MarketDataError as exc:
+            return ticker, None, str(exc)
+
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        results = list(pool.map(fetch, tickers))
+    refreshed, failed, added = [], [], 0
+    for ticker, frame, error in results:     # the session is used on this thread only
+        if error:
+            failed.append({"ticker": ticker, "error": error})
+        else:
+            added += md.save(ticker, frame)
+            refreshed.append(ticker)
+    return {"refreshed": refreshed, "newDays": added, "failed": failed,
+            "at": now().isoformat(timespec="seconds")}
+
+
+@router.get("/quotes")
+def quotes(tickers: str = Query(..., max_length=600)):
+    wanted = list(dict.fromkeys(t.strip().upper() for t in tickers.split(",") if t.strip()))[:MAX_QUOTES]
+    provider = get_provider()
+
+    def fetch(ticker: str):
+        try:
+            return provider.quote(ticker), None
+        except MarketDataError as exc:
+            return None, {"ticker": ticker, "error": str(exc)}
+
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        results = list(pool.map(fetch, wanted))
+    return {"quotes": [q for q, _ in results if q], "failed": [e for _, e in results if e]}
+
+
+@router.get("/history/{ticker}")
+def history(ticker: str, period: str = Query("1y"), db: Session = Depends(get_db)):
+    if period not in CHART_PERIODS:
+        raise HTTPException(400, f"period must be one of {', '.join(CHART_PERIODS)}")
+    try:
+        h = market_data(db).history(ticker, period)
+    except MarketDataError as exc:
+        raise HTTPException(404 if "No price data" in str(exc) else 502, str(exc)) from exc
+    points = []
+    for d, row in h.frame.iterrows():
+        point = {"date": pd.Timestamp(d).strftime("%Y-%m-%d"), "close": float(row["Close"])}
+        for col, key in (("Open", "open"), ("High", "high"), ("Low", "low"), ("Volume", "volume")):
+            if col in row and not pd.isna(row[col]):
+                point[key] = float(row[col])
+        points.append(point)
+    return {"ticker": validate_ticker(ticker), "period": period, "source": h.source, "stale": h.stale,
+            "points": points}

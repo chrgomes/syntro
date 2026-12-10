@@ -56,6 +56,8 @@ class Settings:
 
     # Market data for the Predictor and market dashboard: yahoo (default) or fake (offline)
     market_data_provider: str = os.getenv("MARKET_DATA_PROVIDER", "yahoo").strip().lower()
+    # Benchmarks shown across the top of the market dashboard
+    market_benchmarks: list[str] = field(default_factory=lambda: _list("MARKET_BENCHMARKS", "SPY,QQQ,IWM"))
 
     # Email notifications for new inquiries
     smtp_host: str = os.getenv("SMTP_HOST", "")

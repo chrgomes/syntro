@@ -181,6 +181,15 @@ class PriceBar(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
+class WatchlistItem(Base):
+    """A stock the admin is watching and assessing, shown on the market dashboard."""
+    __tablename__ = "watchlist_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ticker: Mapped[str] = mapped_column(String(15), unique=True)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    added_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
 class SiteSetting(Base):
     """Key/value corporate details. Empty values render as 'to be published'."""
     __tablename__ = "site_settings"

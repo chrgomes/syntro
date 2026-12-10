@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, input, output, signal, untracked } from '@angular/core';
 
 import { HistoryPeriod } from '../../models';
 
@@ -27,6 +27,8 @@ export interface MarketOption {
 })
 export class DataPanelComponent {
   readonly loading = input(false);
+  /** Pre-fills the live ticker, e.g. when arriving from the market dashboard. */
+  readonly initialTicker = input<string | undefined>(undefined);
   readonly runDemo = output<void>();
   readonly runUpload = output<UploadRequest>();
   readonly runLive = output<LiveRequest>();
@@ -45,6 +47,16 @@ export class DataPanelComponent {
     { value: 'none', label: 'No market index' },
   ];
   readonly periods: HistoryPeriod[] = ['3y', '5y', '10y'];
+
+  constructor() {
+    effect(() => {
+      const t = this.initialTicker()?.trim().toUpperCase();
+      if (t) untracked(() => {
+        this.mode.set('live');
+        this.ticker.set(t);
+      });
+    });
+  }
 
   // Upload mode
   readonly stockFile = signal<File | null>(null);

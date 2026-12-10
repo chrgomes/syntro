@@ -1,24 +1,9 @@
 /*
  * Admin Predictor styles. ViewEncapsulation.None, so everything is scoped under .predictor.
- * The --surface/--text/... variables used by the chart components are mapped onto SYNTRO's
- * palette, and follow its light/dark scheme.
+ * The --surface/--text/... variables the chart components use come from .chart-theme in
+ * styles.css (shared with the market dashboard).
  */
 .predictor {
-  --surface: var(--bg);
-  --surface-raised: var(--panel);
-  --border: var(--line);
-  --grid: color-mix(in srgb, var(--line) 60%, transparent);
-  --text: var(--ink);
-  --text-muted: var(--soft);
-  --accent: var(--link);
-  --accent-soft: color-mix(in srgb, var(--link) 14%, transparent);
-  --positive: light-dark(#0d7a4a, #3ddc97);
-  --positive-soft: color-mix(in srgb, var(--positive) 14%, transparent);
-  --negative: light-dark(#c4153f, #ff8fab);
-  --negative-soft: color-mix(in srgb, var(--negative) 14%, transparent);
-  --warning: light-dark(#a15c00, #f5b84d);
-  --warning-soft: color-mix(in srgb, var(--warning) 16%, transparent);
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 14px;
   line-height: 1.5;
 

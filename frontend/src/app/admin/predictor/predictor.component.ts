@@ -70,6 +70,8 @@ export class PredictorComponent {
   private readonly api = inject(PredictorApiService);
   /** `?run=12` opens a saved run (bound by withComponentInputBinding). */
   readonly run = input<string>();
+  /** `?ticker=MSFT` pre-fills the live ticker (links from the market dashboard). */
+  readonly ticker = input<string>();
   private quoteSub?: Subscription;
 
   readonly result = signal<PredictionResult | null>(null);
