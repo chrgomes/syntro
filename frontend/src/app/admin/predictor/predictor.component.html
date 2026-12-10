@@ -54,7 +54,7 @@
           <span class="kpi-value">{{ q.price | currency: (q.currency ?? 'USD') }}</span>
           <span class="kpi-sub" [class.up]="(q.changePct ?? 0) >= 0" [class.down]="(q.changePct ?? 0) < 0">
             @if (q.changePct !== null) {
-              {{ (q.changePct ?? 0) >= 0 ? '▲' : '▼' }} {{ q.changePct | percent: '1.2-2' }} today ·
+              {{ q.changePct >= 0 ? '▲' : '▼' }} {{ q.changePct | percent: '1.2-2' }} today ·
             }
             <span class="muted-inline">{{ q.asOf | date: 'shortTime' }}</span>
           </span>
