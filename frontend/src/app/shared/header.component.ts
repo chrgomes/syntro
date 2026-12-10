@@ -29,7 +29,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
     .menu a{color:#c9dbee;text-decoration:none;padding:10px 12px;border-radius:8px;font-size:15px;white-space:nowrap}
     .menu a:hover{color:#fff;background:#12345a}
     .menu a.on{color:#fff;box-shadow:inset 0 -2px 0 var(--pink)}
-    .tog{display:none;background:none;border:1px solid #3b5f87;color:#fff;border-radius:8px;min-height:44px;padding:0 14px;font:600 15px 'Hanken Grotesk',sans-serif}
+    .tog{display:none;background:none;border:1px solid #3b5f87;color:#fff;border-radius:8px;min-height:44px;padding:0 14px;font:600 15px var(--font)}
     @media(max-width:1020px){.tog{display:block}.menu{display:none;position:absolute;left:0;right:0;top:68px;background:var(--sea);flex-direction:column;padding:8px max(5vw,16px) 18px;border-bottom:1px solid #1d3f66}.menu.open{display:flex}.menu a{padding:12px}}
   `],
   changeDetection: ChangeDetectionStrategy.OnPush,
