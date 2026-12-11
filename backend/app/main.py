@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
 from .db import Base, engine
-from .routers import admin, contact, market, predictor, public
+from .routers import admin, contact, market, portfolio, predictor, public
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -51,6 +51,7 @@ app.include_router(contact.router)
 app.include_router(admin.router)
 app.include_router(predictor.router)
 app.include_router(market.router)
+app.include_router(portfolio.router)
 
 
 @app.get("/api/health", tags=["meta"])

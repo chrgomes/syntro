@@ -124,17 +124,6 @@ def _get_item(db: Session, item_id: int) -> WatchlistItem:
     return item
 
 
-def _refresh_period(saved: dict | None) -> str:
-    """Shortest period that reaches back past the last saved day, so refreshes leave no gaps."""
-    if not saved or saved["days"] < 200:
-        return "1y"
-    behind = (date.today() - saved["last"]).days
-    for period, days in (("1mo", 25), ("3mo", 85), ("6mo", 175)):
-        if behind <= days:
-            return period
-    return "1y"
-
-
 def _benchmarks() -> list[str]:
     out = []
     for t in settings.market_benchmarks:
@@ -200,28 +189,9 @@ def remove_from_watchlist(item_id: int, db: Session = Depends(get_db)):
 @router.post("/refresh")
 def refresh(db: Session = Depends(get_db)):
     """Fetch recent bars for every watched ticker and benchmark, in parallel, and save them."""
-    md = market_data(db)
-    tickers = list(dict.fromkeys([i.ticker for i in db.scalars(select(WatchlistItem))] + _benchmarks()))
-    coverage = md.coverage(tickers)
-    periods = {t: _refresh_period(coverage.get(t)) for t in tickers}
-
-    def fetch(ticker: str):
-        try:
-            return ticker, md.provider.history(ticker, periods[ticker]), None
-        except MarketDataError as exc:
-            return ticker, None, str(exc)
-
-    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        results = list(pool.map(fetch, tickers))
-    refreshed, failed, added = [], [], 0
-    for ticker, frame, error in results:     # the session is used on this thread only
-        if error:
-            failed.append({"ticker": ticker, "error": error})
-        else:
-            added += md.save(ticker, frame)
-            refreshed.append(ticker)
-    return {"refreshed": refreshed, "newDays": added, "failed": failed,
-            "at": now().isoformat(timespec="seconds")}
+    tickers = [i.ticker for i in db.scalars(select(WatchlistItem))] + _benchmarks()
+    result = market_data(db).refresh(tickers, WORKERS)
+    return {**result, "at": now().isoformat(timespec="seconds")}
 
 
 @router.get("/quotes")

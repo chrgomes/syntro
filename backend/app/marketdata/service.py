@@ -7,6 +7,8 @@ label. Quotes and earnings pass straight through (the provider caches them in me
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+
 from dataclasses import dataclass
 from datetime import date
 
@@ -35,6 +37,17 @@ class History:
 
 def _num(value) -> float | None:
     return None if value is None or pd.isna(value) else float(value)
+
+
+def refresh_period(saved: dict | None) -> str:
+    """Shortest period that reaches back past the last saved day, so refreshes leave no gaps."""
+    if not saved or saved["days"] < 200:
+        return "1y"
+    behind = (date.today() - saved["last"]).days
+    for period, days in (("1mo", 25), ("3mo", 85), ("6mo", 175)):
+        if behind <= days:
+            return period
+    return "1y"
 
 
 class MarketDataService:
@@ -120,6 +133,32 @@ class MarketDataService:
             .where(PriceBar.ticker.in_(tickers)).group_by(PriceBar.ticker)
         ).all()
         return {t: {"days": n, "first": first, "last": last} for t, n, first, last in rows}
+
+    def refresh(self, tickers: list[str], workers: int = 4) -> dict:
+        """
+        Fetches recent bars for these tickers (in parallel, from the provider only) and saves them.
+        Each fetch reaches back past its last saved day, so refreshes leave no gaps.
+        """
+        tickers = list(dict.fromkeys(tickers))
+        coverage = self.coverage(tickers)
+        periods = {t: refresh_period(coverage.get(t)) for t in tickers}
+
+        def fetch(ticker: str):
+            try:
+                return ticker, self.provider.history(ticker, periods[ticker]), None
+            except MarketDataError as exc:
+                return ticker, None, str(exc)
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            results = list(pool.map(fetch, tickers))
+        refreshed, failed, added = [], [], 0
+        for ticker, frame, error in results:     # the session is used on this thread only
+            if error:
+                failed.append({"ticker": ticker, "error": error})
+            else:
+                added += self.save(ticker, frame)
+                refreshed.append(ticker)
+        return {"refreshed": refreshed, "newDays": added, "failed": failed}
 
     # ------------------------------------------------------------ pass-through
     def quote(self, ticker: str) -> dict:

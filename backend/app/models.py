@@ -218,6 +218,44 @@ class ScoreSnapshot(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
+class Portfolio(Base):
+    """
+    A portfolio valued in CAD or USD. "tracked" holds real positions entered by hand; "paper" is
+    simulated trading at live prices, whose trades are permanent (no edits or deletes).
+    """
+    __tablename__ = "portfolios"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    base_currency: Mapped[str] = mapped_column(String(3))           # CAD | USD
+    kind: Mapped[str] = mapped_column(String(8), default="tracked")  # tracked | paper
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    transactions: Mapped[list["PortfolioTransaction"]] = relationship(
+        back_populates="portfolio", cascade="all, delete-orphan",
+        order_by="(PortfolioTransaction.day, PortfolioTransaction.id)")
+
+
+class PortfolioTransaction(Base):
+    """
+    One ledger entry. buy/sell: ticker, quantity, price (per share, in the listing's currency) and
+    fee. deposit/withdraw/dividend: amount. Every entry moves cash in its currency (CAD or USD).
+    """
+    __tablename__ = "portfolio_transactions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    portfolio_id: Mapped[int] = mapped_column(ForeignKey("portfolios.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(8))                     # buy | sell | deposit | withdraw | dividend
+    day: Mapped[date] = mapped_column(Date)
+    ticker: Mapped[str | None] = mapped_column(String(15), nullable=True)
+    quantity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    amount: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fee: Mapped[float] = mapped_column(Float, default=0.0)
+    currency: Mapped[str] = mapped_column(String(3))
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    portfolio: Mapped[Portfolio] = relationship(back_populates="transactions")
+
+
 class SiteSetting(Base):
     """Key/value corporate details. Empty values render as 'to be published'."""
     __tablename__ = "site_settings"

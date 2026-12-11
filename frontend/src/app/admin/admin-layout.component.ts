@@ -15,6 +15,7 @@ import { ThemeToggleComponent } from '../shared/theme-toggle.component';
         <a routerLink="leadership" routerLinkActive="active">Leadership</a>
         <a routerLink="settings" routerLinkActive="active">Site settings</a>
         <a routerLink="market" routerLinkActive="active">Market</a>
+        <a routerLink="portfolios" routerLinkActive="active">Portfolios</a>
         <a routerLink="predictor" routerLinkActive="active">Predictor</a>
         <span class="spacer"></span>
         <span class="theme-row"><app-theme-toggle [showText]="true" /></span>

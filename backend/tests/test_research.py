@@ -13,7 +13,7 @@ from .test_api import admin_headers, client, fresh_db  # noqa: F401,I001  (pytes
 from app.db import SessionLocal  # noqa: E402
 from app.marketdata import FakeProvider, MarketDataService, set_provider  # noqa: E402
 from app.research.stats import market_stats  # noqa: E402
-from app.routers.market import _refresh_period  # noqa: E402
+from app.marketdata.service import refresh_period as _refresh_period  # noqa: E402
 
 BASE = "/api/admin/market"
 

@@ -1,0 +1,53 @@
+:host { display: block; }
+.back { font-size: 14px; display: inline-block; margin-bottom: 10px; }
+.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.head h1 { margin-bottom: 6px; }
+.meta { margin: 0 0 16px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.head-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.pill.paper { background: color-mix(in srgb, var(--link) 14%, transparent); border-color: transparent; }
+.up { color: var(--positive); }
+.down { color: var(--negative); }
+.num { text-align: right; white-space: nowrap; }
+.sub { display: block; font-size: 13px; margin-top: 2px; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 12px; margin: 6px 0 26px; }
+.tile { background: var(--panel); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.t-label { font-size: 13px; color: var(--soft); font-weight: 600; }
+.t-value { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile.main .t-value { font-size: 26px; }
+.ccy { margin-left: 6px; font-size: 13px; }
+.nowrap { white-space: nowrap; }
+.t-sub { font-size: 13px; color: var(--soft); }
+
+.block { margin-top: 28px; }
+.block h2, .forms h2 { font-size: 22px; font-weight: 600; margin: 0 0 10px; }
+.forms h3 { font-size: 16px; font-weight: 600; margin: 22px 0 8px; }
+
+.weight { display: inline-flex; align-items: center; gap: 8px; }
+.wbar { width: 60px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--line) 70%, transparent); overflow: hidden; display: inline-block; }
+.wbar span { display: block; height: 100%; background: var(--series-1); border-radius: 3px; }
+.cash-line { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; font-size: 15px; font-variant-numeric: tabular-nums; }
+
+.forms { margin-top: 28px; }
+.trade, .entry .fields { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.trade input, .entry input, .entry select { min-width: 0; }
+.trade > div, .entry .fields > div { flex: 0 1 180px; }
+.entry .fields > .grow { flex: 1 1 240px; }
+.entry { display: grid; gap: 14px; }
+.entry .btn { justify-self: start; }
+.side, .kinds { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; align-self: end; }
+.side label, .kinds label { margin: 0; padding: 9px 14px; font-weight: 500; font-size: 14px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.side label.on, .kinds label.on { background: color-mix(in srgb, var(--link) 14%, transparent); color: var(--link); }
+.side input, .kinds input { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; }
+.side label:focus-within, .kinds label:focus-within { outline: 2px solid var(--link); outline-offset: -2px; }
+.kinds { justify-self: start; }
+
+.ledger td { vertical-align: middle; }
+.kind { font-size: 13px; font-weight: 600; }
+.k-buy { color: var(--positive); }
+.k-sell { color: var(--negative); }
+.actions { text-align: right; }
+@media (max-width: 600px) {
+  .num { text-align: left; }
+  .trade > div, .entry .fields > div { flex: 1 1 100%; }
+}

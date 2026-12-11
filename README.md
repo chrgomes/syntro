@@ -15,8 +15,9 @@ syntro-app/
 │   │   ├── seed.py         categories, settings keys, first admin, optional sample articles
 │   │   ├── marketdata/     market data adapter: Yahoo provider, saved daily prices
 │   │   ├── predictor/      admin Predictor: engine, model input, run scoring
-│   │   ├── research/       DuckDB analytics, Parquet export, QuantStats risk and reports
-│   │   └── routers/        public.py, contact.py, admin.py, predictor.py, market.py
+│   │   ├── research/       DuckDB analytics, Parquet export, QuantStats risk and reports, scores, indicators
+│   │   ├── portfolio/      portfolio ledger engine (costs, gains, currencies, history) and its service
+│   │   └── routers/        public.py, contact.py, admin.py, predictor.py, market.py, portfolio.py
 │   ├── migrations/     Alembic migrations (0001 = baseline schema, then one file per change)
 │   ├── .env.example    local settings (copy to backend/.env)
 │   └── tests/          API, predictor and migration tests
@@ -24,7 +25,7 @@ syntro-app/
 │   ├── public/brand/   logo marks (white, black) and icons
 │   └── src/app/
 │       ├── pages/          the 7 public pages + article detail + 404
-│       ├── admin/          sign-in, inquiries, articles, leadership, site settings, market/, predictor/
+│       ├── admin/          sign-in, inquiries, articles, leadership, site settings, market/, portfolios/, predictor/
 │       ├── shared/         header, footer, animated hero, article cards
 │       └── core/           API services, auth, SEO
 ├── docker-compose.yml  optional: MySQL + API + web (nginx)
@@ -206,6 +207,23 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   readable by DuckDB, pandas, Excel Power Query and most data tools. From the command line:
   `python -m app.research.export --out <folder>`. It's a research copy, not a database backup (see Backups).
 
+**Portfolios** (`/admin/portfolios`, admin sign-in required):
+
+- Each portfolio reports in Canadian or US dollars and is either **tracked** (real holdings: enter each buy,
+  sell, deposit, withdrawal, dividend and currency exchange yourself) or **paper** (practice with pretend cash:
+  trades fill at the live price with no fee and can't be edited or removed afterwards).
+- Cash is kept in CAD and USD separately. US amounts count in the base currency at that day's USD/CAD close
+  (`USDCAD=X`, saved like any other price), so a US stock's cost is fixed in CAD when it's bought, as Canada's
+  adjusted cost base is, and its gain includes the currency's move. Costs are averaged; a sale's difference from
+  the average cost is realized gain.
+- Every entry is checked against the whole ledger: no selling shares not held on that date, and (paper) no
+  spending cash that isn't there. A paper buy of a stock in the other currency first converts just enough cash
+  at today's rate. An exchange more than 10% from that day's market rate is refused as a likely typo.
+- The page shows value, gain on money put in, the day's change, unrealized and realized gains, dividends and
+  fees; holdings with weights; currency exposure; a value-over-time chart against net deposits; and the ledger.
+  Past values use dividend-adjusted closes, so they read slightly low before each dividend. Only US and Canadian
+  listings (`.TO`, `.V`, `.NE`, `.CN`) are supported. Logic: `app/portfolio/engine.py` (no database or network).
+
 **Admin Predictor** (`/admin/predictor`, admin sign-in required, never shown on the public site):
 
 - Next-day price forecasts for any ticker, using live daily data from Yahoo Finance (no key) and optional
@@ -287,5 +305,11 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET | `/api/admin/market/analytics` | Returns, volatility, drawdowns, correlations (DuckDB); Sharpe, Sortino, beta, win rate, CAGR (QuantStats) |
 | GET | `/api/admin/market/scores` | Opportunity scores; saves the day's first snapshot per stock |
 | PUT | `/api/admin/market/scores/weights` | Change the factor weights (0–100 each), returns the new scores |
+| GET, POST | `/api/admin/portfolios` | List with headline numbers; create (paper needs `starting_cash`) |
+| GET, PATCH, DELETE | `/api/admin/portfolios/{id}` | Holdings, gains, history and ledger; rename; delete |
+| POST | `/api/admin/portfolios/{id}/transactions` | Add a ledger entry (checked against the whole ledger) |
+| DELETE | `/api/admin/portfolios/{id}/transactions/{tid}` | Remove an entry (tracked only, and only if later entries still hold) |
+| POST | `/api/admin/portfolios/{id}/trade` | Paper buy or sell at the live price |
+| POST | `/api/admin/portfolios/{id}/refresh` | Fetch recent prices for its stocks and USD/CAD |
 | GET | `/api/admin/market/export.zip` | Research data as Parquet files (DuckDB) |
 | GET | `/api/admin/market/report/{ticker}` | Full QuantStats report vs SPY (HTML) |
