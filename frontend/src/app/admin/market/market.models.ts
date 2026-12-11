@@ -91,6 +91,24 @@ export interface TickerStats {
   fromHigh: number | null;
   /** Worst fall from a running peak within the last 52 weeks. */
   maxDrawdown1y: number | null;
+  /** Risk numbers from QuantStats; null when nothing is saved for the ticker. */
+  risk: RiskStats | null;
+}
+
+/** QuantStats numbers from saved daily prices, no risk-free rate. Null: too little history. */
+export interface RiskStats {
+  /** Return per unit of daily swing over the last year, annualized. */
+  sharpe1y: number | null;
+  /** Like Sharpe, but counts only the down days as risk. */
+  sortino1y: number | null;
+  /** Typical move for a 1% move in the benchmark, over the last year. */
+  beta1y: number | null;
+  /** Share of up days among days that moved, over the last year. */
+  winRate1y: number | null;
+  riskDays: number;
+  /** Compound yearly growth over saved history (up to 5 years), from cagrSince. */
+  cagr: number | null;
+  cagrSince: string | null;
 }
 
 export interface Correlation {
@@ -103,4 +121,6 @@ export interface Correlation {
 export interface MarketAnalytics {
   stats: TickerStats[];
   correlation: Correlation;
+  /** What beta is measured against (the first benchmark), or null if none is set. */
+  betaBenchmark: string | null;
 }

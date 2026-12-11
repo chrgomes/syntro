@@ -15,7 +15,7 @@ syntro-app/
 │   │   ├── seed.py         categories, settings keys, first admin, optional sample articles
 │   │   ├── marketdata/     market data adapter: Yahoo provider, saved daily prices
 │   │   ├── predictor/      admin Predictor: engine, model input, run scoring
-│   │   ├── research/       DuckDB market analytics and Parquet research export
+│   │   ├── research/       DuckDB analytics, Parquet export, QuantStats risk and reports
 │   │   └── routers/        public.py, contact.py, admin.py, predictor.py, market.py
 │   ├── migrations/     Alembic migrations (0001 = baseline schema, then one file per change)
 │   ├── .env.example    local settings (copy to backend/.env)
@@ -173,6 +173,14 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   1, 3 and 12 months and year to date, volatility, distance from the 52-week high, the worst drop of the past
   year, and a correlation grid showing which stocks move together. DuckDB runs inside the API (no server to
   install); MySQL stays the system of record.
+- **Risk numbers** from [QuantStats](https://github.com/ranaroussi/quantstats) (Apache-2.0), over the past year
+  of saved prices: Sharpe, Sortino, beta against the first benchmark (SPY), and the share of up days, plus
+  growth per year over saved history (up to 5 years, by calendar time). No risk-free rate. A stock needs about
+  60 trading days of saved prices before these show, and a year for growth per year.
+- **Full report** (in a stock's detail panel) opens a QuantStats tearsheet in a new tab: five years against
+  SPY, with drawdowns, monthly returns, rolling Sharpe and beta, and some 50 more statistics. It takes a few
+  seconds to build. The page runs no scripts and loads nothing from outside. QuantStats works out CAGR from
+  trading days, so its figure can differ a little from the dashboard's growth per year.
 - **Export research data** downloads saved prices, forecasts, model versions and the watchlist as Parquet files,
   readable by DuckDB, pandas, Excel Power Query and most data tools. From the command line:
   `python -m app.research.export --out <folder>`. It's a research copy, not a database backup (see Backups).
@@ -236,5 +244,6 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET/POST/PATCH/DELETE | `/api/admin/market/watchlist[/{id}]` | Market dashboard watchlist |
 | POST | `/api/admin/market/refresh` | Fetch and save recent prices for the watchlist and benchmarks |
 | GET | `/api/admin/market/quotes?tickers=`, `/history/{ticker}?period=` | Live quotes, chart prices |
-| GET | `/api/admin/market/analytics` | Returns, volatility, drawdowns, correlations (DuckDB) |
+| GET | `/api/admin/market/analytics` | Returns, volatility, drawdowns, correlations (DuckDB); Sharpe, Sortino, beta, win rate, CAGR (QuantStats) |
 | GET | `/api/admin/market/export.zip` | Research data as Parquet files (DuckDB) |
+| GET | `/api/admin/market/report/{ticker}` | Full QuantStats report vs SPY (HTML) |

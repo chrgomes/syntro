@@ -11,6 +11,7 @@ history, live quotes, and the latest forecast for each stock. Admin sign-in requ
   GET    /api/admin/market/history/{ticker}      daily bars for a chart (saved as they're fetched)
   GET    /api/admin/market/analytics             returns, volatility, drawdowns, correlations (DuckDB)
   GET    /api/admin/market/export.zip            research data as Parquet files (DuckDB)
+  GET    /api/admin/market/report/{ticker}       full QuantStats report vs the first benchmark (HTML)
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -29,6 +31,7 @@ from ..marketdata import MarketDataError, get_provider, market_data, validate_ti
 from ..models import PredictionRun, WatchlistItem, now
 from ..predictor import service
 from ..research.export import export_zip
+from ..research.quant import CSP as REPORT_CSP, ReportError, risk_metrics, tearsheet_html
 from ..research.stats import market_stats
 from ..security import require_admin
 
@@ -231,12 +234,16 @@ def quotes(tickers: str = Query(..., max_length=600)):
 
 @router.get("/analytics")
 def analytics(db: Session = Depends(get_db)):
-    """Stats for the watchlist, then the benchmarks, from saved prices only (no network)."""
+    """Stats and risk numbers for the watchlist, then the benchmarks, from saved prices only."""
     watched = [i.ticker for i in db.scalars(select(WatchlistItem).order_by(WatchlistItem.added_at, WatchlistItem.id))]
     benchmarks = [t for t in _benchmarks() if t not in watched]
+    beta_vs = _benchmarks()[0] if _benchmarks() else None
     result = market_stats(db, watched + benchmarks)
+    risk = risk_metrics(db, [s["ticker"] for s in result["stats"]], beta_vs)
     for s in result["stats"]:
         s["benchmark"] = s["ticker"] in benchmarks
+        s["risk"] = risk.get(s["ticker"])
+    result["betaBenchmark"] = beta_vs
     return result
 
 
@@ -245,6 +252,24 @@ def export(db: Session = Depends(get_db)):
     data, filename = export_zip(db)
     return Response(content=data, media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@router.get("/report/{ticker}", response_class=HTMLResponse)
+def report(ticker: str, db: Session = Depends(get_db)):
+    """A full QuantStats tearsheet: five years of prices (fetched and saved) against SPY."""
+    benchmarks = _benchmarks()
+    try:
+        html, info = tearsheet_html(db, ticker, benchmarks[0] if benchmarks else None)
+    except ReportError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except MarketDataError as exc:
+        raise HTTPException(404 if "No price data" in str(exc) else 502, str(exc)) from exc
+    headers = {
+        "Content-Security-Policy": REPORT_CSP,      # self-contained: inline styles and SVG charts
+        "X-Report-Source": info["source"] + (" (stale)" if info["stale"] else ""),
+        "Content-Disposition": f'inline; filename="{info["ticker"]}-report.html"',
+    }
+    return HTMLResponse(html, headers=headers)
 
 
 @router.get("/history/{ticker}")

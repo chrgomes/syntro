@@ -56,6 +56,19 @@ export class MarketApiService {
     return this.wrap(this.http.get(`${this.base}/export.zip`, { responseType: 'blob', observe: 'response' }));
   }
 
+  /** The full QuantStats report for a ticker, as one self-contained HTML page. */
+  report(ticker: string): Observable<string> {
+    return this.http.get(`${this.base}/report/${encodeURIComponent(ticker)}`, { responseType: 'text' }).pipe(
+      catchError((err: HttpErrorResponse) => {
+        // with a text response the error body arrives as a string, not parsed JSON
+        let detail: unknown = err.error;
+        try { detail = typeof detail === 'string' ? JSON.parse(detail) : detail; } catch { /* not JSON */ }
+        return throwError(() => new Error(this.message(new HttpErrorResponse({
+          error: detail, status: err.status, statusText: err.statusText }))));
+      }),
+    );
+  }
+
   private wrap<T>(req: Observable<T>): Observable<T> {
     return req.pipe(catchError((err: HttpErrorResponse) => throwError(() => new Error(this.message(err)))));
   }

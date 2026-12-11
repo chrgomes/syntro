@@ -121,15 +121,14 @@
     @if (analyticsError()) { <p class="err" role="alert">{{ analyticsError() }}</p> }
     @if (analytics(); as a) {
       @if (a.stats.length) {
+        <h3 class="sub-h">Returns</h3>
         <div class="scroll">
           <table class="stack perf">
             <thead>
               <tr>
                 <th>Stock</th>
                 @for (c of returnColumns; track c.key) { <th class="num">{{ c.label }}</th> }
-                <th class="num" title="Annualized, from daily returns over the last 3 months">Volatility</th>
                 <th class="num">From 52-wk high</th>
-                <th class="num" title="Worst fall from a peak within the last 52 weeks">Worst drop (1Y)</th>
               </tr>
             </thead>
             <tbody>
@@ -144,15 +143,58 @@
                       } @else { <span class="soft" title="Not enough saved history yet">–</span> }
                     </td>
                   }
-                  <td class="num" data-l="Volatility">{{ s.volatility3m !== null ? (s.volatility3m | percent: '1.0-0') : '–' }}</td>
                   <td class="num" data-l="From 52-wk high">{{ s.fromHigh !== null ? (s.fromHigh | percent: '1.1-1') : '–' }}</td>
-                  <td class="num" data-l="Worst drop (1Y)">{{ s.maxDrawdown1y !== null ? (s.maxDrawdown1y | percent: '1.1-1') : '–' }}</td>
                 </tr>
               }
             </tbody>
           </table>
         </div>
-        <p class="note">Volatility is how much the price typically swings in a year: about 20% is calm for a large stock, 50%+ is wild.</p>
+
+        @let beta = a.betaBenchmark ?? 'market';
+        <h3 class="sub-h">Risk</h3>
+        <div class="scroll">
+          <table class="stack perf">
+            <thead>
+              <tr>
+                <th>Stock</th>
+                <th class="num" title="Annualized, from daily returns over the last 3 months">Volatility</th>
+                <th class="num" title="Worst fall from a peak within the last 52 weeks">Worst drop (1Y)</th>
+                <th class="num" title="Return per unit of swing over the last year, annualized">Sharpe (1Y)</th>
+                <th class="num" title="Like Sharpe, but only down days count as risk">Sortino (1Y)</th>
+                <th class="num" [title]="'Typical move for a 1% move in ' + beta + ', over the last year'">Beta vs {{ beta }}</th>
+                <th class="num" title="Share of up days among days that moved, over the last year">Up days (1Y)</th>
+                <th class="num" title="Compound yearly growth over saved history, up to 5 years">Growth / yr</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (s of a.stats; track s.ticker) {
+                @let r = s.risk;
+                <tr [class.bench-row]="s.benchmark">
+                  <td data-l="Stock"><b>{{ s.ticker }}</b>@if (s.benchmark) { <span class="soft"> benchmark</span> }</td>
+                  <td class="num" data-l="Volatility">{{ s.volatility3m !== null ? (s.volatility3m | percent: '1.0-0') : '–' }}</td>
+                  <td class="num" data-l="Worst drop (1Y)">{{ s.maxDrawdown1y !== null ? (s.maxDrawdown1y | percent: '1.1-1') : '–' }}</td>
+                  <td class="num" data-l="Sharpe (1Y)">{{ r?.sharpe1y != null ? (r!.sharpe1y | number: '1.2-2') : '–' }}</td>
+                  <td class="num" data-l="Sortino (1Y)">{{ r?.sortino1y != null ? (r!.sortino1y | number: '1.2-2') : '–' }}</td>
+                  <td class="num" [attr.data-l]="'Beta vs ' + beta">{{ r?.beta1y != null ? (r!.beta1y | number: '1.2-2') : '–' }}</td>
+                  <td class="num" data-l="Up days (1Y)">{{ r?.winRate1y != null ? (r!.winRate1y | percent: '1.0-0') : '–' }}</td>
+                  <td class="num" data-l="Growth / yr"
+                      [title]="r?.cagrSince ? 'Since ' + (r!.cagrSince | date: 'MMM d, y') : 'Needs about a year of saved prices'">
+                    @if (r?.cagr != null) {
+                      <span [class.up]="r!.cagr! >= 0" [class.down]="r!.cagr! < 0">{{ r!.cagr! >= 0 ? '+' : '' }}{{ r!.cagr | percent: '1.1-1' }}</span>
+                    } @else { <span class="soft">–</span> }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <dl class="glossary note">
+          <div><dt>Volatility</dt><dd>how much the price typically swings in a year: about 20% is calm for a large stock, 50%+ is wild.</dd></div>
+          <div><dt>Sharpe</dt><dd>return for each unit of swing. Above 1 is good, above 2 is rare, below 0 lost money.</dd></div>
+          <div><dt>Sortino</dt><dd>the same, counting only falls as risk, so a stock that swings up a lot isn't penalized.</dd></div>
+          <div><dt>Beta</dt><dd>1 moves with {{ beta }}, 2 moves twice as much, 0.5 half as much.</dd></div>
+          <div><dt>Growth / yr</dt><dd>the steady yearly rate that gets from the first saved price to today (hover for the start date).</dd></div>
+        </dl>
 
         @if (a.correlation.tickers.length > 1) {
           <h3 class="corr-h">How your stocks move together</h3>
@@ -196,10 +238,17 @@
         <h2>{{ s.ticker }}</h2>
         <div class="detail-actions">
           <a class="btn ink sm" [routerLink]="['../predictor']" [queryParams]="{ ticker: s.ticker }">Run a new forecast</a>
+          <button class="btn line sm" type="button" (click)="openReport(s.ticker)" [disabled]="reporting() === s.ticker"
+                  [title]="'Full QuantStats report: five years of ' + s.ticker + ' against ' + (analytics()?.betaBenchmark ?? 'the market') + ', in a new tab'">
+            {{ reporting() === s.ticker ? 'Building report…' : 'Full report' }}
+          </button>
           <button class="btn line sm" type="button" (click)="selectedId.set(null)">Close</button>
         </div>
       </div>
 
+      @if (reportError(); as re) {
+        @if (re.ticker === s.ticker) { <p class="err" role="alert">Report: {{ re.message }}</p> }
+      }
       @if (chart(); as c) {
         <app-candlestick-chart [points]="c.points" [forecast]="chartForecast()" [height]="340" />
         <p class="note">{{ c.source }}@if (s.saved) { · {{ s.saved.days }} days saved since {{ s.saved.first | date: 'MMM y' }} }</p>

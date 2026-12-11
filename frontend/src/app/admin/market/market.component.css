@@ -48,6 +48,13 @@ tr.sel { background: var(--accent-soft); }
 .section-head .note { margin: 0 0 12px; }
 .perf .bench-row td { color: var(--soft); }
 .perf .bench-row td .up, .perf .bench-row td .down { opacity: 0.85; }
+.sub-h { font-size: 15px; font-weight: 600; margin: 18px 0 6px; }
+.section-head + .sub-h, .err + .sub-h { margin-top: 4px; }
+.glossary { margin: 10px 0 0; display: grid; gap: 4px; }
+.glossary div { display: flex; gap: 6px; }
+.glossary dt { font-weight: 600; color: var(--ink); flex: none; }
+.glossary dt::after { content: ':'; }
+.glossary dd { margin: 0; }
 .corr-h { font-size: 17px; font-weight: 600; margin: 26px 0 4px; }
 .corr { width: auto; border-collapse: separate; border-spacing: 3px; font-size: 13px; }
 .corr th { font-weight: 600; padding: 4px 8px; text-align: center; white-space: nowrap; vertical-align: middle; }

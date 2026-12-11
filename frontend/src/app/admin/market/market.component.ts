@@ -76,6 +76,8 @@ export class MarketComponent implements OnInit {
   readonly analytics = signal<MarketAnalytics | null>(null);
   readonly analyticsError = signal('');
   readonly exporting = signal(false);
+  readonly reporting = signal<string | null>(null);
+  readonly reportError = signal<{ ticker: string; message: string } | null>(null);
   readonly returnColumns: { key: keyof TickerStats['returns']; label: string }[] = [
     { key: '1w', label: '1W' },
     { key: '1m', label: '1M' },
@@ -260,6 +262,35 @@ export class MarketComponent implements OnInit {
     if (a === b) return a;
     if (value === null) return `${a} and ${b}: fewer than 30 shared trading days`;
     return `${a} and ${b}: ${value.toFixed(2)} over ${days} shared trading days`;
+  }
+
+  /**
+   * Opens the full QuantStats report in a new tab. The tab is opened right away (later, a popup
+   * blocker would stop it), then shown the report once it's built, which takes a few seconds.
+   */
+  openReport(ticker: string): void {
+    const tab = window.open('', '_blank');
+    if (tab) {
+      tab.document.title = `${ticker} report`;
+      tab.document.body.style.font = '15px system-ui, sans-serif';
+      tab.document.body.textContent = `Building the ${ticker} report…`;
+    }
+    this.reporting.set(ticker);
+    this.reportError.set(null);
+    this.api.report(ticker).subscribe({
+      next: (html) => {
+        this.reporting.set(null);
+        const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+        if (tab && !tab.closed) tab.location.href = url;
+        else window.open(url, '_blank');
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      },
+      error: (e: Error) => {
+        this.reporting.set(null);
+        tab?.close();
+        this.reportError.set({ ticker, message: e.message });
+      },
+    });
   }
 
   /** Downloads the zip of Parquet files (the auth header rules out a plain link). */
