@@ -68,7 +68,10 @@ def test_0003_links_existing_runs_to_the_baseline_version(tmp_path, monkeypatch)
     command.upgrade(cfg, "head")
 
     with Session(engine) as db:
-        version_id, archived = db.execute(text("SELECT model_version_id, archived_at FROM prediction_runs")).one()
+        version_id, archived, direction, confidence = db.execute(text(
+            "SELECT model_version_id, archived_at, direction, confidence FROM prediction_runs")).one()
+        # 0005: forecast 101 from 100 with a 98-104 range: sd = 6 / (2 * 1.96), P(up) = Phi(1 / sd)
+        assert direction == "up" and abs(confidence - 0.7432) < 1e-3
         baseline = ensure_version(db, NextDayPredictor())   # raises if the frozen settings drifted
         assert (baseline.id, baseline.version) == (version_id, "1.0.0") and archived is None
     engine.dispose()

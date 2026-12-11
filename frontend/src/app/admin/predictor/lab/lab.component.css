@@ -1,0 +1,40 @@
+:host { display: block; }
+.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px 16px; flex-wrap: wrap; }
+.head h1 { margin-bottom: 6px; }
+.head p { margin: 0 0 18px; max-width: 70ch; }
+.links { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.toolbar select { min-width: 150px; }
+.counts { margin: 14px 0; }
+h2 { font-size: 19px; font-weight: 600; margin: 30px 0 4px; }
+
+.verdict { border: 1px solid var(--line); border-left: 4px solid var(--link); border-radius: 12px; padding: 14px 18px; margin: 8px 0 18px; }
+.verdict.early { border-left-color: var(--warning); }
+.verdict h2 { margin: 0 0 6px; font-size: 17px; }
+.verdict p { margin: 0; }
+.verdict ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.verdict li { padding-left: 22px; position: relative; }
+.verdict li::before { position: absolute; left: 0; font-weight: 700; }
+.verdict li.better::before { content: '✓'; color: var(--positive); }
+.verdict li.worse::before { content: '✗'; color: var(--negative); }
+.verdict li.unclear::before { content: '–'; color: var(--soft); }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 8px; }
+.tiles div { background: var(--panel); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+.tiles span { font-size: 13px; color: var(--soft); }
+.tiles b { font-size: 28px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.tiles small { font-size: 13px; color: var(--soft); }
+.tiles small span { font-size: inherit; }
+
+.bd-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 30px; }
+.bd-head h2 { margin: 0; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
+.seg button { border: 0; background: transparent; color: var(--soft); font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 7px; cursor: pointer; }
+.seg button.on { background: var(--panel); color: var(--ink); font-weight: 600; }
+.seg button:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.soft-row td { color: var(--soft); }
+.up { color: var(--positive); }
+.down { color: var(--negative); }
+.cal { font-size: 14px; min-width: 480px; }
+.cal th, .cal td { white-space: nowrap; }

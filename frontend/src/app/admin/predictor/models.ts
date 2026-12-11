@@ -178,6 +178,9 @@ export interface RunSummary {
   forecast_price: number;
   forecast_low: number;
   forecast_high: number;
+  /** Where the forecast calls the price, and the chance (0.5 to 1) that call is right. */
+  direction: 'up' | 'down' | 'flat';
+  confidence: number;
   verdict: 'good' | 'warn' | 'bad';
   holdout_confirmed: boolean;
   review_status: ReviewStatus;
@@ -215,4 +218,69 @@ export interface CheckResult {
   updated: number;
   waiting: number;
   failed: { id: number; ticker: string; error: string }[];
+}
+
+/** A share with its 95% Wilson interval. Null when nothing is scored. */
+export interface Rate {
+  rate: number | null;
+  low: number | null;
+  high: number | null;
+}
+
+/** Performance Lab figures over a set of scored forecasts. Fractions: 0.05 = 5%. */
+export interface LabSummary {
+  scored: number;
+  direction?: Rate;
+  /** Hit rate of always calling "up" over the same days. */
+  alwaysUp?: number;
+  beatNaive?: Rate;
+  inRange?: Rate;
+  meanAbsError?: number;
+  meanAbsNaiveError?: number;
+  /** 1 - error / no-change error: above 0 beats "no change". */
+  skill?: number | null;
+  /** Average signed miss: above 0, forecasts ran high. */
+  bias?: number;
+  meanConfidence?: number;
+}
+
+export type LabAssessment =
+  | { enough: false; needed: number }
+  | { enough: true; direction: 'better' | 'worse' | 'unclear'; error: 'better' | 'worse' | 'unclear';
+      ranges: 'too narrow' | 'too wide' | 'about right' };
+
+export interface LabGroup extends LabSummary {
+  key: string | number;
+  label: string;
+}
+
+export interface CalibrationBin {
+  from: number;
+  to: number;
+  scored: number;
+  meanConfidence: number | null;
+  hitRate: number | null;
+  hitLow: number | null;
+  hitHigh: number | null;
+}
+
+export interface LabReport {
+  counts: { runs: number; repeatsSkipped: number; scored: number; awaitingClose: number; upcoming: number; uploads: number };
+  summary: LabSummary;
+  assessment: LabAssessment;
+  calibration: CalibrationBin[];
+  byTicker: LabGroup[];
+  byModelVersion: LabGroup[];
+  byModel: LabGroup[];
+  byVerdict: LabGroup[];
+  byMonth: LabGroup[];
+  minToJudge: number;
+  tickers: string[];
+}
+
+export interface LabFilters {
+  ticker?: string;
+  modelVersionId?: number;
+  since?: string;
+  until?: string;
 }

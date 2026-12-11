@@ -23,6 +23,7 @@ export const ADMIN_ROUTES: Routes = [
       { path: 'settings', loadComponent: () => import('./settings.component').then(m => m.SettingsComponent), data: noindex('Site settings') },
       { path: 'market', loadComponent: () => import('./market/market.component').then(m => m.MarketComponent), data: noindex('Market') },
       { path: 'predictor', loadComponent: () => import('./predictor/predictor.component').then(m => m.PredictorComponent), data: noindex('Predictor') },
+      { path: 'predictor/lab', loadComponent: () => import('./predictor/lab/lab.component').then(m => m.PredictorLabComponent), data: noindex('Performance Lab') },
       { path: 'predictor/history', loadComponent: () => import('./predictor/history.component').then(m => m.PredictorHistoryComponent), data: noindex('Forecast history') },
     ],
   },

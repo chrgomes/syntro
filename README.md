@@ -202,6 +202,20 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 - **History is permanent.** Runs can't be deleted, and what a run forecast can't be changed after it is saved;
   only review status, notes, the one-time real close and the archive flag can. Archiving hides a run from the
   default list but keeps it in the track record, so hiding a miss can't improve the numbers.
+- **Direction and confidence.** Each run also stores which way it calls the price (up, down or flat) and how
+  sure it is of that call, from 50% to 100%. The confidence is read off the forecast's own 95% range, so
+  one-day calls usually come out between 50% and 60%.
+- **Performance Lab** (`/admin/predictor/lab`): how the saved forecasts did against the real closes, and
+  whether that's better than luck. It shows:
+  - how often the direction was right, against a coin flip and against always calling "up";
+  - how often a forecast was closer than "no change", and the average miss against "no change" (skill);
+  - how often the real close landed inside the 95% range;
+  - whether stated confidence matches how often the forecasts were right (calibration);
+  - breakdowns by stock, model version, headline model, walk-forward verdict and month.
+  Each rate shows its 95% margin of error, and the page gives no verdict until 20 forecasts are scored.
+  Archived runs count. When the same stock and day was forecast more than once by the same model version,
+  only the first run counts, so re-running until a forecast looks right can't help the record. Filter by
+  stock, model version and forecast days.
 - **Model versions.** Each run records the model version that made it (`model_versions`), and the history
   page filters and scores by version. To change the model, edit it and bump `version` in
   `app/predictor/adapter.py`: if its settings change without a bump, saving a run fails with a message
@@ -241,6 +255,7 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET/PATCH | `/api/admin/predictor/runs[/{id}]?archived=&model_version_id=` | Forecast history, review, notes, archive |
 | GET | `/api/admin/predictor/model-versions` | Model versions with their track records |
 | POST | `/api/admin/predictor/runs/check` | Score due runs against real closes |
+| GET | `/api/admin/predictor/lab?ticker=&model_version_id=&since=&until=` | Performance Lab report |
 | GET/POST/PATCH/DELETE | `/api/admin/market/watchlist[/{id}]` | Market dashboard watchlist |
 | POST | `/api/admin/market/refresh` | Fetch and save recent prices for the watchlist and benchmarks |
 | GET | `/api/admin/market/quotes?tickers=`, `/history/{ticker}?period=` | Live quotes, chart prices |
