@@ -10,7 +10,7 @@
 <div class="page">
   <app-data-panel
     [loading]="loading()"
-    [initialTicker]="ticker()"
+    [prefill]="prefill()"
     (runDemo)="runDemo()"
     (runUpload)="runUpload($event)"
     (runLive)="runLive($event)"

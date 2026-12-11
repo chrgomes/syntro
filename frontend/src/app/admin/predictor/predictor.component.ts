@@ -26,7 +26,7 @@ import {
   LineChartComponent,
 } from './components/line-chart/line-chart.component';
 import { MetricsTableComponent } from './components/metrics-table/metrics-table.component';
-import { DataPanelComponent, LiveRequest, UploadRequest } from './components/data-panel/data-panel.component';
+import { DataPanelComponent, LivePrefill, LiveRequest, UploadRequest } from './components/data-panel/data-panel.component';
 import { PredictionResult, Quote, RunDetail } from './models';
 import { PredictorApiService } from './predictor-api.service';
 
@@ -80,9 +80,15 @@ export class PredictorComponent {
   readonly showAllFeatures = signal(false);
   readonly quote = signal<Quote | null>(null);
   readonly chartMode = signal<'candles' | 'line'>('candles');
+  /** What the data panel shows: the ?ticker= link, then the ticker of whichever live result is open. */
+  readonly prefill = signal<LivePrefill | null>(null);
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.quoteSub?.unsubscribe());
+    effect(() => {
+      const t = this.ticker();
+      if (t) untracked(() => this.prefill.set({ ticker: t }));
+    });
     effect(() => {
       const id = Number(this.run());
       if (id > 0) untracked(() => this.openRun(id));
@@ -209,6 +215,7 @@ export class PredictorComponent {
       next: (res) => {
         this.result.set(res);
         this.loading.set(false);
+        if (res.source === 'live' && res.ticker) this.prefill.set({ ticker: res.ticker, market: res.market ?? 'none' });
         this.watchQuote(res.source === 'live' ? res.ticker ?? null : null);
       },
       error: (err: Error) => {
