@@ -1,0 +1,187 @@
+<div class="head">
+  <div>
+    <h1>Performance Lab</h1>
+    <p class="soft">How saved forecasts did against the real closes, compared with simple guesses anyone could make. Archived runs count, so hiding a miss can't improve the record.</p>
+  </div>
+  <div class="links">
+    <a routerLink="../history" class="btn line sm">Forecast history</a>
+    <a routerLink=".." class="btn line sm">Back to Predictor</a>
+  </div>
+</div>
+
+<div class="toolbar">
+  <div><label for="l-ticker">Stock</label>
+    <select id="l-ticker" [ngModel]="ticker()" (ngModelChange)="ticker.set($event); load()">
+      <option value="">All stocks</option>
+      @for (t of report()?.tickers ?? []; track t) { <option [value]="t">{{ t }}</option> }
+      @if (ticker() && !(report()?.tickers ?? []).includes(ticker())) { <option [value]="ticker()">{{ ticker() }}</option> }
+    </select></div>
+  <div><label for="l-model">Model</label>
+    <select id="l-model" [ngModel]="modelVersionId()" (ngModelChange)="modelVersionId.set(+$event); load()">
+      <option [value]="0">All versions</option>
+      @for (v of versions(); track v.id) { <option [value]="v.id">{{ v.name }} v{{ v.version }}</option> }
+    </select></div>
+  <div><label for="l-since">Forecast days from</label>
+    <input id="l-since" type="date" [ngModel]="since()" (ngModelChange)="since.set($event); load()"></div>
+  <div><label for="l-until">to</label>
+    <input id="l-until" type="date" [ngModel]="until()" (ngModelChange)="until.set($event); load()"></div>
+  @if (filtered()) { <button class="btn line sm" type="button" (click)="clear()">Clear filters</button> }
+  <button class="btn ink sm" type="button" (click)="check()" [disabled]="checking()">
+    {{ checking() ? 'Checking…' : 'Check real closes' }}
+  </button>
+</div>
+@if (message()) { <p class="note" role="status">{{ message() }}</p> }
+@if (error()) { <p class="err" role="alert">{{ error() }}</p> }
+
+@if (report(); as r) {
+  @let s = r.summary;
+  @let c = r.counts;
+  <p class="note counts">
+    {{ c.scored }} scored of {{ c.runs }} saved forecast{{ c.runs === 1 ? '' : 's' }}
+    @if (c.awaitingClose) { · {{ c.awaitingClose }} waiting for the real close }
+    @if (c.upcoming) { · {{ c.upcoming }} for days not here yet }
+    @if (c.uploads) { · {{ c.uploads }} from uploaded files (no ticker, so they can't be scored) }
+    @if (c.repeatsSkipped) { · {{ c.repeatsSkipped }} repeat{{ c.repeatsSkipped === 1 ? '' : 's' }} of the same stock and day not counted }
+  </p>
+
+  @let a = r.assessment;
+  <section class="verdict" [class.early]="!a.enough" aria-label="Assessment">
+    @if (!a.enough) {
+      <h2>Too early to judge</h2>
+      <p>
+        {{ c.scored }} of the {{ r.minToJudge }} scored forecasts needed. With fewer, even a model with no edge often looks good or bad by luck.
+        @if (c.awaitingClose) { {{ c.awaitingClose }} past forecast{{ c.awaitingClose === 1 ? ' is' : 's are' }} waiting: try <b>Check real closes</b>. }
+        @else { Keep forecasting the stocks you follow, then check back. }
+      </p>
+    } @else {
+      <h2>So far</h2>
+      <ul>
+        <li [class]="a.direction">
+          @switch (a.direction) {
+            @case ('better') { Calls the direction <b>better than a coin flip</b>, beyond what luck explains. }
+            @case ('worse') { Calls the direction <b>worse than a coin flip</b>. Something is off. }
+            @default { Calls the direction <b>no better than a coin flip</b>, as far as these forecasts can show. }
+          }
+        </li>
+        <li [class]="a.error">
+          @switch (a.error) {
+            @case ('better') { Gets <b>closer than guessing "no change"</b> more often than not, with a smaller average miss. }
+            @case ('worse') { Misses by <b>more than guessing "no change"</b>: the naive guess is the better forecast. }
+            @default { Price accuracy is <b>not clearly better than guessing "no change"</b>. }
+          }
+        </li>
+        <li [class]="a.ranges === 'about right' ? 'better' : 'unclear'">
+          @switch (a.ranges) {
+            @case ('too narrow') { The 95% ranges are <b>too narrow</b>: real closes fall outside them more often than claimed. }
+            @case ('too wide') { The 95% ranges are <b>wider than needed</b>: honest but cautious. }
+            @default { The 95% ranges are <b>about right</b>. }
+          }
+        </li>
+      </ul>
+    }
+  </section>
+
+  @if (s.scored) {
+    <section class="tiles" aria-label="Headline figures">
+      <div>
+        <span>Direction right</span>
+        <b>{{ s.direction!.rate | percent: '1.0-0' }}</b>
+        <small>likely {{ between(s.direction!.low, s.direction!.high) }}</small>
+        <small>Coin flip 50% · always "up" {{ s.alwaysUp | percent: '1.0-0' }}</small>
+      </div>
+      <div>
+        <span>Closer than "no change"</span>
+        <b>{{ s.beatNaive!.rate | percent: '1.0-0' }}</b>
+        <small>likely {{ between(s.beatNaive!.low, s.beatNaive!.high) }}</small>
+        <small>Needs to be above 50%</small>
+      </div>
+      <div>
+        <span>Average miss</span>
+        <b>{{ s.meanAbsError | percent: '1.2-2' }}</b>
+        <small>"No change" misses by {{ s.meanAbsNaiveError | percent: '1.2-2' }}</small>
+        @if (s.skill != null) {
+          @let sk = roundSkill(s.skill);
+          <small>Skill <span [class.up]="sk > 0" [class.down]="sk < 0">{{ sk > 0 ? '+' : '' }}{{ sk | percent: '1.0-0' }}</span> (above 0 beats it)</small>
+        }
+      </div>
+      <div>
+        <span>Inside the 95% range</span>
+        <b>{{ s.inRange!.rate | percent: '1.0-0' }}</b>
+        <small>likely {{ between(s.inRange!.low, s.inRange!.high) }}</small>
+        <small>Honest ranges: about 95%</small>
+      </div>
+    </section>
+    <p class="note">
+      "Likely" is the 95% margin of error: with these many forecasts, the true rate probably lies in that span.
+      On average the forecasts ran {{ (s.bias ?? 0) >= 0 ? 'high' : 'low' }} by {{ abs(s.bias) | percent: '1.2-2' }},
+      and the model said it was {{ s.meanConfidence | percent: '1.0-0' }} sure of the direction.
+    </p>
+
+    <section aria-labelledby="cal-h">
+      <h2 id="cal-h">Is its confidence honest?</h2>
+      <p class="note">Each forecast says how sure it is of the direction. A well-calibrated model is right about as often as it says. One-day calls are rarely more than 60% sure.</p>
+      <div class="scroll">
+        <table class="cal">
+          <thead><tr><th>Stated confidence</th><th class="num">Forecasts</th><th class="num">Said on average</th><th class="num">Actually right</th><th>Likely</th></tr></thead>
+          <tbody>
+            @for (b of r.calibration; track b.from) {
+              <tr [class.soft-row]="!b.scored">
+                <td data-l="Stated confidence">{{ b.from | percent: '1.0-0' }} to {{ b.to | percent: '1.0-0' }}</td>
+                <td class="num" data-l="Forecasts">{{ b.scored }}</td>
+                <td class="num" data-l="Said on average">{{ b.meanConfidence != null ? (b.meanConfidence | percent: '1.0-0') : '–' }}</td>
+                <td class="num" data-l="Actually right">{{ b.hitRate != null ? (b.hitRate | percent: '1.0-0') : '–' }}</td>
+                <td data-l="Likely" class="soft">{{ between(b.hitLow, b.hitHigh) || '–' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section aria-labelledby="bd-h">
+      <div class="bd-head">
+        <h2 id="bd-h">Broken down by</h2>
+        <div class="seg" role="tablist" aria-label="Break down by">
+          @for (b of breakdowns; track b.key) {
+            <button type="button" role="tab" [attr.aria-selected]="breakdown() === b.key" [class.on]="breakdown() === b.key"
+                    (click)="breakdown.set(b.key)">{{ b.label }}</button>
+          }
+        </div>
+      </div>
+      <p class="note">{{ breakdownNote() }} Groups with fewer than {{ r.minToJudge }} forecasts are greyed: too few to read much into.</p>
+      <div class="scroll">
+        <table class="stack">
+          <thead>
+            <tr>
+              <th>{{ breakdownLabel() }}</th>
+              <th class="num">Forecasts</th><th class="num">Direction right</th><th class="num">Closer than "no change"</th>
+              <th class="num">Average miss</th><th class="num">Skill</th><th class="num">Inside range</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (g of rows(); track g.key) {
+              <tr [class.soft-row]="g.scored < r.minToJudge">
+                <td [attr.data-l]="breakdownLabel()"><b>{{ breakdown() === 'byMonth' ? (g.label + '-01' | date: 'MMM y') : g.label }}</b></td>
+                <td class="num" data-l="Forecasts">{{ g.scored }}</td>
+                <td class="num" data-l="Direction right" [title]="'Likely ' + between(g.direction?.low, g.direction?.high)">{{ g.direction?.rate | percent: '1.0-0' }}</td>
+                <td class="num" data-l="Closer than no change" [title]="'Likely ' + between(g.beatNaive?.low, g.beatNaive?.high)">{{ g.beatNaive?.rate | percent: '1.0-0' }}</td>
+                <td class="num" data-l="Average miss"><span>{{ g.meanAbsError | percent: '1.2-2' }} <span class="soft">/ {{ g.meanAbsNaiveError | percent: '1.2-2' }}</span></span></td>
+                <td class="num" data-l="Skill">
+                  @if (g.skill != null) { @let k = roundSkill(g.skill); <span [class.up]="k > 0" [class.down]="k < 0">{{ k > 0 ? '+' : '' }}{{ k | percent: '1.0-0' }}</span> } @else { – }
+                </td>
+                <td class="num" data-l="Inside range">{{ g.inRange?.rate | percent: '1.0-0' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="note">Average miss is shown against the "no change" guess's miss. Hover a rate for its margin of error.</p>
+    </section>
+  } @else if (c.runs) {
+    <p class="note">No forecast has a real close yet, so there is nothing to score.</p>
+  } @else {
+    <p class="note">No saved forecasts{{ filtered() ? ' match these filters' : ' yet' }}. Run a live ticker on the Predictor page to start the record.</p>
+  }
+} @else if (!error()) {
+  <p class="note">{{ loading() ? 'Loading…' : '' }}</p>
+}

@@ -6,6 +6,8 @@ import {
   ArchiveFilter,
   CheckResult,
   HistoryPeriod,
+  LabFilters,
+  LabReport,
   ModelVersion,
   PredictionResult,
   Quote,
@@ -67,6 +69,15 @@ export class PredictorApiService {
 
   modelVersions(): Observable<ModelVersion[]> {
     return this.wrap(this.http.get<ModelVersion[]>(`${this.base}/model-versions`));
+  }
+
+  lab(f: LabFilters = {}): Observable<LabReport> {
+    let params = new HttpParams();
+    if (f.ticker) params = params.set('ticker', f.ticker);
+    if (f.modelVersionId) params = params.set('model_version_id', f.modelVersionId);
+    if (f.since) params = params.set('since', f.since);
+    if (f.until) params = params.set('until', f.until);
+    return this.wrap(this.http.get<LabReport>(`${this.base}/lab`, { params }));
   }
 
   checkActuals(): Observable<CheckResult> {

@@ -6,6 +6,8 @@ import { RouterLink } from '@angular/router';
 import { ArchiveFilter, ModelVersion, REVIEW_STATUSES, ReviewStatus, RunSummary, TrackRecord } from './models';
 import { PredictorApiService } from './predictor-api.service';
 
+const DIRECTION_LABEL: Record<RunSummary['direction'], string> = { up: '↑ Up', down: '↓ Down', flat: '→ Flat' };
+
 const VERDICT_LABEL: Record<RunSummary['verdict'], string> = {
   good: 'Edge confirmed',
   warn: 'Weak edge',
@@ -23,7 +25,10 @@ const VERDICT_LABEL: Record<RunSummary['verdict'], string> = {
         <h1>Forecast history</h1>
         <p class="soft">Every live and uploaded run is saved permanently, with the model version that made it. Once a forecast day has passed, check the real close to see how it did.</p>
       </div>
-      <a routerLink=".." class="btn line sm">Back to Predictor</a>
+      <div class="links">
+        <a routerLink="../lab" class="btn line sm">Performance Lab</a>
+        <a routerLink=".." class="btn line sm">Back to Predictor</a>
+      </div>
     </div>
 
     <section class="record" aria-label="Track record">
@@ -115,7 +120,8 @@ const VERDICT_LABEL: Record<RunSummary['verdict'], string> = {
               <td data-l="Forecast for">{{ r.next_date | date: 'MMM d, y' }}</td>
               <td data-l="Last close">{{ r.last_close | currency }}</td>
               <td data-l="Forecast">{{ r.forecast_price | currency }}
-                <span class="soft range">{{ r.forecast_low | currency }}–{{ r.forecast_high | currency }}</span></td>
+                <span class="soft range">{{ r.forecast_low | currency }}–{{ r.forecast_high | currency }}</span>
+                <span class="soft range" [title]="'Chance the called direction is right, from the forecast range'">{{ directionLabel[r.direction] }} · {{ r.confidence | percent: '1.0-0' }} sure</span></td>
               <td data-l="Actual">{{ r.actual_close !== null ? (r.actual_close | currency) : (r.source === 'upload' ? 'n/a' : 'pending') }}</td>
               <td data-l="Result">
                 @if (r.score; as s) {
@@ -178,6 +184,7 @@ const VERDICT_LABEL: Record<RunSummary['verdict'], string> = {
     .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
     .head h1 { margin-bottom: 6px; }
     .head p { margin: 0 0 18px; }
+    .links { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
     .record { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 8px; }
     .record div { background: var(--panel); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
     .record span { font-size: 13px; color: var(--soft); }
@@ -196,6 +203,7 @@ const VERDICT_LABEL: Record<RunSummary['verdict'], string> = {
   `,
 })
 export class PredictorHistoryComponent implements OnInit {
+  readonly directionLabel = DIRECTION_LABEL;
   private readonly api = inject(PredictorApiService);
 
   readonly statuses = REVIEW_STATUSES;

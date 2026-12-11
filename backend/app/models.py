@@ -128,6 +128,8 @@ class PredictionRun(Base):
     forecast_price: Mapped[float] = mapped_column(Float)
     forecast_low: Mapped[float] = mapped_column(Float)
     forecast_high: Mapped[float] = mapped_column(Float)
+    direction: Mapped[str] = mapped_column(String(5))                   # up | down | flat
+    confidence: Mapped[float] = mapped_column(Float)                    # chance the direction is right
     verdict: Mapped[str] = mapped_column(String(10))                    # good | warn | bad
     holdout_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
     review_status: Mapped[str] = mapped_column(String(20), default="pending", index=True)

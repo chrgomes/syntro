@@ -5,6 +5,8 @@ Kept free of database and web imports so it's easy to test.
 """
 from __future__ import annotations
 
+import math
+
 from datetime import date
 
 import pandas as pd
@@ -30,9 +32,27 @@ def verdict_tone(result: dict) -> str:
     return "warn" if v["beatsNaive"] else "bad"
 
 
-def run_fields(result: dict, label: str) -> dict:
+def direction_confidence(last_close: float, forecast: float, low: float, high: float,
+                         range_z: float) -> tuple[str, float]:
+    """
+    Which way the forecast calls the price, and the chance that call is right (0.5 to 1),
+    read off the forecast's own range: a normal spread centred on the forecast price with
+    sd = (high - low) / (2 * range_z). Migration 0005 keeps a copy of this rule.
+    """
+    move = forecast - last_close
+    direction = "up" if move > 0 else "down" if move < 0 else "flat"
+    sd = (high - low) / (2 * range_z) if range_z else 0
+    if direction == "flat" or sd <= 0:
+        return direction, 0.5
+    return direction, 0.5 * (1 + math.erf(abs(move) / sd / math.sqrt(2)))
+
+
+def run_fields(result: dict, label: str, range_z: float) -> dict:
     """Column values for a PredictionRun row."""
     f = headline_forecast(result)
+    last_close = float(result["forecast"]["lastClose"])
+    direction, confidence = direction_confidence(last_close, float(f["price"]), float(f["low"]),
+                                                 float(f["high"]), range_z)
     return {
         "source": result["source"],
         "ticker": result.get("ticker"),
@@ -45,6 +65,8 @@ def run_fields(result: dict, label: str) -> dict:
         "forecast_price": float(f["price"]),
         "forecast_low": float(f["low"]),
         "forecast_high": float(f["high"]),
+        "direction": direction,
+        "confidence": confidence,
         "verdict": verdict_tone(result),
         "holdout_confirmed": bool(result["verdict"]["holdoutConfirmed"]),
         "result": result,

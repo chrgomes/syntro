@@ -13,6 +13,7 @@ Research tool only, admin sign-in required.
   GET    /api/admin/predictor/runs/{id}         one run with its full dashboard payload
   PATCH  /api/admin/predictor/runs/{id}         review status, notes, archive / restore
   POST   /api/admin/predictor/runs/check        fill in real closes for due live runs
+  GET    /api/admin/predictor/lab               Performance Lab: accuracy, calibration, breakdowns
 
 Runs are permanent: there is no delete. Archiving hides a run from the default list but
 never from the track record, so results can't be improved by hiding misses.
@@ -34,6 +35,7 @@ from ..models import AdminUser, ModelVersion, PredictionRun, now
 from ..predictor import service
 from ..predictor.adapter import ModelVersionMismatch, ensure_version, get_predictor, tag
 from ..predictor.engine import read_csv_bytes, run_demo
+from ..predictor.lab import report as lab_report
 from ..predictor.market_data import alpha_vantage_key, load_live_data
 from ..security import require_admin
 
@@ -67,6 +69,8 @@ class RunSummary(BaseModel):
     forecast_price: float
     forecast_low: float
     forecast_high: float
+    direction: str
+    confidence: float
     verdict: str
     holdout_confirmed: bool
     review_status: str
@@ -121,7 +125,8 @@ def _save(db: Session, user: AdminUser, result: dict, label: str) -> dict:
         db.rollback()
         raise HTTPException(409, str(exc)) from exc
     result = tag(result, version)
-    run = PredictionRun(**service.run_fields(result, label), model_version_id=version.id, created_by_id=user.id)
+    range_z = float(version.settings.get("rangeZ") or 1.96)
+    run = PredictionRun(**service.run_fields(result, label, range_z), model_version_id=version.id, created_by_id=user.id)
     db.add(run)
     db.commit()
     return {**result, "runId": run.id}
@@ -232,6 +237,29 @@ def model_versions(db: Session = Depends(get_db)):
 
 
 # ---------- history ----------
+@router.get("/lab", dependencies=auth)
+def lab(
+    ticker: str | None = Query(default=None, max_length=15),
+    model_version_id: int | None = Query(default=None, ge=1),
+    since: date | None = Query(default=None, description="forecast day on or after"),
+    until: date | None = Query(default=None, description="forecast day on or before"),
+    db: Session = Depends(get_db),
+):
+    """How saved forecasts did, archived runs included. Tickers on file are listed for the filter."""
+    stmt = select(PredictionRun)
+    if ticker:
+        stmt = stmt.where(PredictionRun.ticker == ticker.strip().upper())
+    if model_version_id:
+        stmt = stmt.where(PredictionRun.model_version_id == model_version_id)
+    if since:
+        stmt = stmt.where(PredictionRun.next_date >= since)
+    if until:
+        stmt = stmt.where(PredictionRun.next_date <= until)
+    tickers = db.scalars(select(PredictionRun.ticker).where(PredictionRun.ticker.is_not(None))
+                         .distinct().order_by(PredictionRun.ticker)).all()
+    return {**lab_report(db.scalars(stmt).all()), "tickers": tickers}
+
+
 @router.get("/runs", response_model=RunList, dependencies=auth)
 def list_runs(
     ticker: str | None = Query(default=None, max_length=15),
