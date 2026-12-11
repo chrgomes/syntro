@@ -6,15 +6,16 @@ import { Router, RouterLink } from '@angular/router';
 import { KIND_LABEL, money, pct, quantity } from './money';
 import { PortfolioApiService } from './portfolio-api.service';
 import { PortfolioChartComponent } from './portfolio-chart.component';
+import { PortfolioImportComponent } from './portfolio-import.component';
 import { PortfolioRiskComponent } from './portfolio-risk.component';
-import { Currency, EntryKind, LedgerEntry, NewEntry, OrderStatus, PaperOrder, PortfolioDetail } from './portfolio.models';
+import { Currency, EntryKind, ImportResult, LedgerEntry, NewEntry, OrderStatus, PaperOrder, PortfolioDetail } from './portfolio.models';
 
 const CAD_SUFFIXES = ['.TO', '.V', '.NE', '.CN'];
 
 /** One portfolio: value, gains, holdings, history and its ledger, with trading (paper) or entry (tracked). */
 @Component({
   selector: 'app-portfolio-detail',
-  imports: [FormsModule, NgTemplateOutlet, RouterLink, PortfolioChartComponent, PortfolioRiskComponent],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, PortfolioChartComponent, PortfolioImportComponent, PortfolioRiskComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'chart-theme' },
   templateUrl: './portfolio-detail.component.html',
@@ -272,6 +273,28 @@ export class PortfolioDetailComponent implements OnInit {
       next: (p) => {
         this.set(p);
         this.message.set('Entry removed.');
+      },
+      error: (e: Error) => this.error.set(e.message),
+    });
+  }
+
+  onImported(r: ImportResult): void {
+    this.set(r);
+    const left = [
+      r.left.duplicate ? `${r.left.duplicate} already in the ledger` : '',
+      r.left.skipped ? `${r.left.skipped} skipped` : '',
+      r.left.error ? `${r.left.error} with a problem` : '',
+      r.left.excluded ? `${r.left.excluded} left out` : '',
+    ].filter(Boolean);
+    this.message.set(`Imported ${r.imported} entr${r.imported === 1 ? 'y' : 'ies'}.${left.length ? ` Not imported: ${left.join(', ')}.` : ''}`);
+    document.getElementById('ledger-h')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  setTaxable(taxable: boolean): void {
+    this.api.update(Number(this.id()), { taxable }).subscribe({
+      next: (p) => {
+        this.set(p);
+        this.message.set(taxable ? 'Marked as a taxable account.' : 'Marked as a registered account.');
       },
       error: (e: Error) => this.error.set(e.message),
     });

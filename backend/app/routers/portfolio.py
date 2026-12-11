@@ -16,13 +16,16 @@ prices), each valued in CAD or USD. Admin sign-in required.
   DELETE /api/admin/portfolios/{id}/orders/{oid}       cancel an open order
   GET    /api/admin/portfolios/{id}/risk               VaR, risk contributions, stress tests and shocks
   GET    /api/admin/portfolios/{id}/size?ticker=...    position size for a buy, from a stop and a risk budget
+  POST   /api/admin/portfolios/{id}/import/preview     read a broker CSV into entries, without saving (tracked)
+  POST   /api/admin/portfolios/{id}/import             save the CSV's entries, all or nothing (tracked)
 """
 from __future__ import annotations
 
+import json
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -32,7 +35,7 @@ from ..alerts.rules import describe_order
 from ..db import get_db
 from ..marketdata import MarketDataError, market_data, validate_ticker
 from ..models import PaperOrder, Portfolio, PortfolioTransaction, now
-from ..portfolio import engine, service
+from ..portfolio import engine, importer, service
 from ..portfolio.engine import FX_TICKER, LedgerError
 from ..security import require_admin
 
@@ -45,11 +48,13 @@ class PortfolioIn(BaseModel):
     kind: Literal["tracked", "paper"] = "tracked"
     note: str = Field(default="", max_length=300)
     starting_cash: float | None = Field(default=None, gt=0, le=1e9)
+    taxable: bool = True
 
 
 class PortfolioPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     note: str | None = Field(default=None, max_length=300)
+    taxable: bool | None = None
 
 
 class TransactionIn(BaseModel):
@@ -106,7 +111,8 @@ def list_portfolios(db: Session = Depends(get_db)):
 def create(body: PortfolioIn, db: Session = Depends(get_db)):
     if body.kind == "paper" and not body.starting_cash:
         raise HTTPException(422, "A paper portfolio needs starting cash.")
-    p = Portfolio(name=body.name.strip(), base_currency=body.base_currency, kind=body.kind, note=body.note.strip())
+    p = Portfolio(name=body.name.strip(), base_currency=body.base_currency, kind=body.kind, note=body.note.strip(),
+                  taxable=body.taxable)
     db.add(p)
     db.flush()
     if body.starting_cash:
@@ -129,6 +135,8 @@ def update(pid: int, body: PortfolioPatch, db: Session = Depends(get_db)):
         p.name = body.name.strip()
     if body.note is not None:
         p.note = body.note.strip()
+    if body.taxable is not None:
+        p.taxable = body.taxable
     db.commit()
     return service.detail(db, market_data(db), p)
 
@@ -291,3 +299,68 @@ def cancel_order(pid: int, oid: int, db: Session = Depends(get_db)):
     o.status, o.closed_at = "cancelled", now()
     db.commit()
     return service.detail(db, market_data(db), p)
+
+
+# ---------- CSV import ----------
+class ImportOptions(BaseModel):
+    mapping: dict[str, str | None] = Field(default_factory=dict)
+    actions: dict[str, Literal["buy", "sell", "deposit", "withdraw", "dividend", "exchange", "skip"]] = Field(
+        default_factory=dict)
+    day_first: bool | None = None
+    cad_suffix: Literal[".TO", ".V", ".NE", ".CN", ""] = ".TO"
+    exclude: list[int] = Field(default_factory=list, max_length=importer.MAX_ROWS)     # file lines left out
+
+
+async def _import_input(p: Portfolio, file: UploadFile, options: str) -> tuple:
+    if p.kind != "tracked":
+        raise HTTPException(409, "Import is for tracked portfolios: paper trades happen at live prices.")
+    try:
+        opts = ImportOptions.model_validate(json.loads(options or "{}"))
+    except ValueError as exc:
+        raise HTTPException(422, f"Bad import options: {exc}") from exc
+    raw = await file.read(importer.MAX_BYTES + 1)
+    try:
+        frame = importer.read(raw)
+    except importer.ImportError_ as exc:
+        raise HTTPException(422, str(exc)) from exc
+    parse = importer.Options(mapping=opts.mapping, actions=dict(opts.actions), day_first=opts.day_first,
+                             cad_suffix=opts.cad_suffix, base=p.base_currency)
+    return frame, parse, set(opts.exclude)
+
+
+@router.post("/{pid}/import/preview")
+async def import_preview(pid: int, file: UploadFile = File(...), options: str = Form("{}"),
+                         db: Session = Depends(get_db)):
+    """What the file would add: one row per entry, with the columns and actions as read (change them
+    with `options`). Rows already in the ledger are marked as duplicates. Nothing is saved."""
+    p = _get(db, pid)
+    frame, parse, _ = await _import_input(p, file, options)
+    return {**service.import_preview(market_data(db), p, frame, parse), "fileName": file.filename}
+
+
+@router.post("/{pid}/import")
+async def import_commit(pid: int, file: UploadFile = File(...), options: str = Form("{}"),
+                        db: Session = Depends(get_db)):
+    """Saves the file's ready rows (not duplicates, skipped, errors or `exclude`d lines) in date order,
+    after checking them with the whole ledger. All or nothing."""
+    p = _get(db, pid)
+    frame, parse, exclude = await _import_input(p, file, options)
+    md = market_data(db)
+    preview = service.import_preview(md, p, frame, parse)
+    if preview["missing"]:
+        raise HTTPException(422, f"Choose the {' and '.join(preview['missing'])} column first.")
+    chosen = [r for r in preview["rows"] if r["status"] == "ok" and not exclude.intersection(r["lines"])]
+    if not chosen:
+        raise HTTPException(422, "Nothing to import: no row is ready.")
+    entries = [(f"Line {' and '.join(map(str, r['lines']))}", {**r, "day": date.fromisoformat(r["day"])})
+               for r in chosen]
+    try:
+        added = service.add_many(db, md, p, entries)
+    except (LedgerError, MarketDataError) as exc:
+        db.rollback()
+        raise HTTPException(422, f"Nothing was imported. {exc}") from exc
+    db.refresh(p)
+    return {**service.detail(db, md, p), "imported": added,
+            "left": {"duplicate": preview["counts"]["duplicate"], "skipped": preview["counts"]["skipped"],
+                     "error": preview["counts"]["error"], "excluded": len(preview["rows"]) - preview["counts"]["duplicate"]
+                     - preview["counts"]["skipped"] - preview["counts"]["error"] - added}}

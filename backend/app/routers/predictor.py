@@ -16,6 +16,8 @@ Research tool only, admin sign-in required.
   POST   /api/admin/predictor/batch             forecast every watched stock, in the background
   GET    /api/admin/predictor/batch             progress of the current or last batch
   GET    /api/admin/predictor/lab               Performance Lab: accuracy, calibration, breakdowns
+  POST   /api/admin/predictor/backtest          start a backtest: the forecasts as a trading rule (not saved)
+  GET    /api/admin/predictor/backtest          its progress and result
 
 Runs are permanent: there is no delete. Archiving hides a run from the default list but
 never from the track record, so results can't be improved by hiding misses.
@@ -32,9 +34,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..marketdata import MarketDataError, get_provider, market_data
+from ..marketdata import MarketDataError, get_provider, market_data, validate_ticker
 from ..models import AdminUser, ModelVersion, PredictionRun, WatchlistItem, now
-from ..predictor import batch, service
+from ..predictor import backtest as bt, backtest_job, batch, service
 from ..predictor.adapter import ModelVersionMismatch, ensure_version, get_predictor
 from ..predictor.engine import read_csv_bytes, run_demo
 from ..predictor.lab import report as lab_report
@@ -366,3 +368,46 @@ def check_actuals(db: Session = Depends(get_db)):
         updated += 1
     db.commit()
     return {"checked": len(due), "updated": updated, "waiting": waiting, "failed": failed}
+
+
+
+class BacktestIn(BaseModel):
+    ticker: str = Field(min_length=1, max_length=15)
+    market: str = Field(default="auto", max_length=15)      # "auto": S&P 500 or TSX by listing; "none": no market features
+    model: Literal["Ridge regression", "Gradient boosting"] = "Ridge regression"
+    years: int = Field(default=3, ge=1, le=7)
+    threshold_pct: float = Field(default=0.0, ge=0, le=5)       # forecast return needed to trade, in %
+    short: bool = False
+    cost_bps: float = Field(default=5.0, ge=0, le=200)
+    cash_rate_pct: float = Field(default=0.0, ge=0, le=20)
+    refit: Literal[5, 21, 63] = 21
+
+
+@router.post("/backtest", status_code=202, dependencies=auth)
+def start_backtest(body: BacktestIn):
+    """
+    Starts replaying the model's next-day forecasts over the last `years` years as a trading rule,
+    refitting on earlier data only, against holding the stock. Runs in the background (poll GET);
+    not saved. Ten years of prices are fetched and saved if needed. The result also reports the
+    stock's saved live forecasts as one-day trades.
+    """
+    try:
+        ticker = validate_ticker(body.ticker)
+        m = body.market.strip()
+        market = None if m.lower() in ("", "none") else "auto" if m.lower() == "auto" else validate_ticker(m)
+    except MarketDataError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if market == ticker:
+        raise HTTPException(400, "Pick a market index different from the stock itself.")
+    rules = bt.Rules(model=body.model, years=body.years, threshold=body.threshold_pct / 100, short=body.short,
+                     cost_bps=body.cost_bps, cash_rate=body.cash_rate_pct / 100, refit=body.refit)
+    try:
+        return backtest_job.start(ticker, market, rules)
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/backtest", dependencies=auth)
+def backtest_status():
+    """The running or last backtest: progress, then its result or error. Null before the first."""
+    return backtest_job.current()

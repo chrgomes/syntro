@@ -14,11 +14,11 @@ syntro-app/
 │   │   ├── security.py     password hashing, JWT admin sessions
 │   │   ├── seed.py         categories, settings keys, first admin, optional sample articles
 │   │   ├── marketdata/     market data adapter: Yahoo provider, saved daily prices
-│   │   ├── predictor/      admin Predictor: engine, model input, run scoring
+│   │   ├── predictor/      admin Predictor: engine, model input, run scoring, Performance Lab, backtest
 │   │   ├── research/       DuckDB analytics, Parquet export, QuantStats risk and reports, scores, indicators
-│   │   ├── portfolio/      portfolio ledger engine (costs, gains, currencies, history), risk, and its service
+│   │   ├── portfolio/      portfolio ledger engine (costs, gains, currencies, history), risk, CSV import, tax, service
 │   │   ├── alerts/         price alert and order rules, the checker and its background scheduler
-│   │   └── routers/        public.py, contact.py, admin.py, predictor.py, market.py, portfolio.py, alerts.py
+│   │   └── routers/        public.py, contact.py, admin.py, predictor.py, market.py, portfolio.py, alerts.py, tax.py
 │   ├── migrations/     Alembic migrations (0001 = baseline schema, then one file per change)
 │   ├── .env.example    local settings (copy to backend/.env)
 │   └── tests/          API, predictor and migration tests
@@ -268,6 +268,26 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   other open sell orders, and an order price more than 5× from the market (or under a fifth of it) is refused as
   a likely typo.
 
+- **Import from a broker CSV** (tracked portfolios). Export your account activity as CSV from the broker's
+  website and choose it under the entry form. The columns are matched by their headers (date, action, symbol,
+  quantity, price, amount, commission, currency, exchange, description) and each action by keywords (Buy,
+  Sell, DIV, CON, FXT, ...); both can be changed in the preview. Interest, fees and tax withheld are skipped
+  unless you map them. A currency conversion listed as two rows on the same day becomes one exchange. Canadian
+  stocks listed without a suffix get `.TO` (or another suffix you pick), and an exchange column (TSX, TSXV, NEO,
+  CSE) sets it too. Rows already in the ledger are marked and left out, so a file can be imported again after
+  adding newer activity. Everything is checked with the whole ledger before anything is saved: all or nothing.
+  No particular broker's format is assumed: check the preview against your statement.
+- **Capital gains report** (`/admin/portfolios/tax`): for a calendar year, the sales and dividends of the
+  tracked portfolios marked *taxable*, in Canadian dollars. The adjusted cost base is pooled across all
+  taxable portfolios, as Canada requires for identical shares, with commissions in the cost and as selling
+  costs, and US amounts at each day's USD/CAD close. Superficial losses (bought back within 30 days, in any
+  account, and still held 30 days after) are denied in proportion and added to the cost of the shares bought
+  back, or lost if they were bought back in a registered account. Mark registered accounts (TFSA, RRSP, ...)
+  on the portfolio's page to leave them out. Shows net gain, the taxable part (50%), dividends split
+  Canadian and foreign, the cost base carried forward, and downloads a CSV. Leaves out currency gains on US
+  cash, options, return of capital and corporate actions not entered as trades. A starting point to check
+  against the broker's slips, not tax advice. Logic: `app/portfolio/tax.py` (no database or network).
+
 **Alerts** (`/admin/alerts`, admin sign-in required):
 
 - Price alerts on any US or Canadian stock: when it rises above a price, falls below one, or moves by a set
@@ -317,6 +337,15 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   Archived runs count. When the same stock and day was forecast more than once by the same model version,
   only the first run counts, so re-running until a forecast looks right can't help the record. Filter by
   stock, model version and forecast days.
+- **Backtest** (`/admin/predictor/backtest`): the forecasts used as a trading rule over the last 1 to 7 years.
+  Each day the model forecasts the next day from earlier data only (retrained weekly, monthly or quarterly on
+  everything before); the rule holds the stock when the forecast is above a threshold and cash otherwise
+  (optionally short below minus it), paying a cost per trade. It's compared with holding the stock (total return,
+  return a year, worst fall, volatility, Sharpe, year by year, and a chart of $10,000), and tested against luck:
+  the same days in the market shuffled 1,000 times. Every feature group is used, since the live factor test looks
+  at the whole history, and news sentiment is left out. It also shows the stock's saved live forecasts as one-day
+  trades. Runs in the background (gradient boosting takes a minute or more); results aren't saved.
+  Logic: `app/predictor/backtest.py` (no database or network).
 - **Model versions.** Each run records the model version that made it (`model_versions`), and the history
   page filters and scores by version. To change the model, edit it and bump `version` in
   `app/predictor/adapter.py`: if its settings change without a bump, saving a run fails with a message
@@ -358,6 +387,7 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | POST | `/api/admin/predictor/runs/check` | Score due runs against real closes |
 | POST/GET | `/api/admin/predictor/batch` | Forecast every watched stock in the background / its progress |
 | GET | `/api/admin/predictor/lab?ticker=&model_version_id=&since=&until=` | Performance Lab report |
+| POST, GET | `/api/admin/predictor/backtest` | Start a backtest in the background; its progress and result |
 | GET/POST/PATCH/DELETE | `/api/admin/market/watchlist[/{id}]` | Market dashboard watchlist |
 | POST | `/api/admin/market/refresh` | Fetch and save recent prices for the watchlist and benchmarks |
 | GET | `/api/admin/market/quotes?tickers=`, `/history/{ticker}?period=` | Live quotes, chart prices |
@@ -374,6 +404,8 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET | `/api/admin/portfolios/{id}/risk` | Value at risk, risk contributions, stress tests and what-ifs |
 | GET | `/api/admin/portfolios/{id}/size?ticker=&risk_pct=&max_pct=&atr_mult=&entry=&stop=` | Position size for a stop |
 | POST, DELETE | `/api/admin/portfolios/{id}/orders[/{oid}]` | Paper limit or stop order; cancel an open one |
+| POST | `/api/admin/portfolios/{id}/import/preview`, `/api/admin/portfolios/{id}/import` | Broker CSV: preview the entries; save them (tracked) |
+| GET | `/api/admin/tax-report?year=`, `/api/admin/tax-report/export.csv?year=` | Capital gains report for the taxable portfolios; as CSV |
 | GET, POST, PATCH, DELETE | `/api/admin/alerts[/{id}]` | Price alerts |
 | POST, GET | `/api/admin/alerts/check`, `/api/admin/alerts/status` | Check orders and alerts now; the background checker's state |
 | GET, POST | `/api/admin/notifications`, `/api/admin/notifications/read` | Notifications with the unread count; mark read |

@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, throwError } from 'rxjs';
 
-import { NewEntry, NewOrder, NewPortfolio, OrderResult, PortfolioDetail, PortfolioListItem, PortfolioRisk, PositionSize, TradeResult } from './portfolio.models';
+import { ImportOptions, ImportPreview, ImportResult, NewEntry, NewOrder, NewPortfolio, OrderResult, PortfolioDetail, TaxReport, PortfolioListItem, PortfolioRisk, PositionSize, TradeResult } from './portfolio.models';
 
 /** Admin portfolios API. The admin auth interceptor adds the Bearer token. */
 @Injectable({ providedIn: 'root' })
@@ -22,7 +22,7 @@ export class PortfolioApiService {
     return this.wrap(this.http.get<PortfolioDetail>(`${this.base}/${id}`));
   }
 
-  update(id: number, changes: { name?: string; note?: string }): Observable<PortfolioDetail> {
+  update(id: number, changes: { name?: string; note?: string; taxable?: boolean }): Observable<PortfolioDetail> {
     return this.wrap(this.http.patch<PortfolioDetail>(`${this.base}/${id}`, changes));
   }
 
@@ -50,6 +50,32 @@ export class PortfolioApiService {
 
   cancelOrder(id: number, orderId: number): Observable<PortfolioDetail> {
     return this.wrap(this.http.delete<PortfolioDetail>(`${this.base}/${id}/orders/${orderId}`));
+  }
+
+  /** Tracked portfolios: what a broker CSV would add, without saving. */
+  importPreview(id: number, file: File, options: Partial<ImportOptions>): Observable<ImportPreview> {
+    return this.wrap(this.http.post<ImportPreview>(`${this.base}/${id}/import/preview`, this.importForm(file, options)));
+  }
+
+  /** Saves the CSV's ready rows, all or nothing. */
+  importCommit(id: number, file: File, options: Partial<ImportOptions>): Observable<ImportResult> {
+    return this.wrap(this.http.post<ImportResult>(`${this.base}/${id}/import`, this.importForm(file, options)));
+  }
+
+  /** Capital gains across the tracked portfolios marked taxable. */
+  taxReport(year: number): Observable<TaxReport> {
+    return this.wrap(this.http.get<TaxReport>('/api/admin/tax-report', { params: { year } }));
+  }
+
+  taxCsv(year: number): Observable<Blob> {
+    return this.wrap(this.http.get('/api/admin/tax-report/export.csv', { params: { year }, responseType: 'blob' }));
+  }
+
+  private importForm(file: File, options: Partial<ImportOptions>): FormData {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    form.append('options', JSON.stringify(options));
+    return form;
   }
 
   refresh(id: number): Observable<{ refreshed: string[]; failed: { ticker: string; error: string }[]; portfolio: PortfolioDetail }> {

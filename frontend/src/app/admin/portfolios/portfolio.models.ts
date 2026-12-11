@@ -26,6 +26,8 @@ export interface PortfolioListItem {
   baseCurrency: Currency;
   kind: PortfolioKind;
   note: string;
+  /** Tracked: counts in the capital gains report (false for registered accounts such as a TFSA). */
+  taxable: boolean;
   createdAt: string;
   transactions: number;
   holdings: number;
@@ -69,6 +71,7 @@ export interface PortfolioDetail {
   baseCurrency: Currency;
   kind: PortfolioKind;
   note: string;
+  taxable: boolean;
   createdAt: string;
   error: string | null;
   pricesAsOf: string | null;
@@ -133,6 +136,7 @@ export interface NewPortfolio {
   kind: PortfolioKind;
   note?: string;
   starting_cash?: number | null;
+  taxable?: boolean;
 }
 
 export interface NewEntry {
@@ -243,4 +247,85 @@ export interface PositionSize {
   lossAtStop: number;
   lossAtStopPct: number | null;
   stopPct: number;
+}
+
+// ---------- broker CSV import ----------
+export type ImportField = 'date' | 'action' | 'symbol' | 'quantity' | 'price' | 'amount' | 'fee' | 'currency' | 'exchange' | 'description';
+export type ImportKind = EntryKind | 'skip';
+
+export interface ImportOptions {
+  mapping: Partial<Record<ImportField, string | null>>;
+  actions: Record<string, ImportKind>;
+  day_first: boolean | null;
+  cad_suffix: '.TO' | '.V' | '.NE' | '.CN' | '';
+  exclude: number[];
+}
+
+export interface ImportRow {
+  line: number;
+  /** Both lines of a currency exchange made of two rows. */
+  lines: number[];
+  action: string;
+  kind: EntryKind | null;
+  day: string | null;
+  ticker: string | null;
+  quantity: number | null;
+  price: number | null;
+  amount: number | null;
+  fee: number;
+  currency: Currency | null;
+  note: string;
+  status: 'ok' | 'skipped' | 'duplicate' | 'error';
+  message: string;
+}
+
+export interface ImportPreview {
+  fileName: string;
+  columns: string[];
+  mapping: Record<ImportField, string | null>;
+  missing: ImportField[];
+  actions: { value: string; count: number; kind: ImportKind; guessed: boolean }[];
+  dayFirst: boolean;
+  order: 'file' | 'reversed';
+  rows: ImportRow[];
+  counts: { ok: number; duplicate: number; skipped: number; error: number };
+}
+
+export interface ImportResult extends PortfolioDetail {
+  imported: number;
+  left: { duplicate: number; skipped: number; error: number; excluded: number };
+}
+
+// ---------- capital gains report ----------
+export interface TaxSale {
+  day: string;
+  ticker: string;
+  quantity: number;
+  currency: Currency;
+  price: number;
+  rate: number;
+  proceeds: number;
+  outlays: number;
+  acb: number;
+  gain: number;
+  /** Superficial loss denied. */
+  denied: number;
+  deniedAddedToCost: number;
+  /** Gain or loss after any denied loss: what goes on the return. */
+  reported: number;
+  portfolio: string;
+  portfolioId: number;
+}
+
+export interface TaxReport {
+  year: number;
+  years: number[];
+  inclusionRate: number;
+  sales: TaxSale[];
+  byTicker: { ticker: string; sales: number; proceeds: number; acb: number; outlays: number; reported: number }[];
+  totals: { proceeds: number; acb: number; outlays: number; gains: number; losses: number; net: number; denied: number; taxable: number; netLoss: number };
+  dividends: { ticker: string | null; currency: Currency; canadian: boolean; amount: number; amountCad: number; payments: number }[];
+  dividendTotals: { canadianCad: number; foreignCad: number };
+  holdings: { ticker: string; quantity: number; acb: number; acbPerShare: number }[];
+  portfolios: { id: number; name: string; taxable: boolean; entries: number }[];
 }

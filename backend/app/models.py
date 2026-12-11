@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone
 
 from sqlalchemy import (JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint,
-                        event, inspect)
+                        event, inspect, true)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -229,6 +229,8 @@ class Portfolio(Base):
     base_currency: Mapped[str] = mapped_column(String(3))           # CAD | USD
     kind: Mapped[str] = mapped_column(String(8), default="tracked")  # tracked | paper
     note: Mapped[str] = mapped_column(String(300), default="")
+    # Tracked: a non-registered account whose sales count for capital gains (False: TFSA, RRSP, ...)
+    taxable: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     transactions: Mapped[list["PortfolioTransaction"]] = relationship(
         back_populates="portfolio", cascade="all, delete-orphan",

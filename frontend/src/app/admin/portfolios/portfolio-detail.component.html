@@ -11,6 +11,13 @@
         @if (p.pricesAsOf) { · prices as of the {{ p.pricesAsOf }} close }
         @if (p.fxRate) { · US$1 = {{ money(p.fxRate.usdcad, 'CAD', false, 4) }} }
       </p>
+      @if (!paper()) {
+        <p class="soft meta tax-line">
+          @if (p.taxable) { Taxable account: its sales count in the <a routerLink="/admin/portfolios/tax">capital gains report</a>. }
+          @else { Registered account (such as a TFSA or RRSP): left out of the <a routerLink="/admin/portfolios/tax">capital gains report</a>. }
+          <button class="linkish" type="button" (click)="setTaxable(!p.taxable)">{{ p.taxable ? 'Mark as registered' : 'Mark as taxable' }}</button>
+        </p>
+      }
     </div>
     <div class="head-actions">
       <button class="btn line sm" type="button" (click)="refresh()" [disabled]="refreshing()">{{ refreshing() ? 'Refreshing…' : 'Refresh prices' }}</button>
@@ -248,6 +255,7 @@
     @if (!paper()) {
       <p class="note">Each entry is checked against the whole ledger: you can't sell shares you didn't hold on that date.
         US amounts count in {{ b }} at that day's exchange rate.</p>
+      <app-portfolio-import [portfolioId]="p.id" (imported)="onImported($event)" />
     }
   </section>
 

@@ -1,7 +1,7 @@
 """Portfolios: between the database, the market data service and the engine."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 from sqlalchemy import select
@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..marketdata import MarketDataError, MarketDataService, validate_ticker
 from ..models import PaperOrder, Portfolio, PortfolioTransaction, PriceBar
-from . import engine, risk as risk_math
+from . import engine, importer, risk as risk_math
 from .engine import FX_TICKER, LedgerError, Tx, listing_currency
 from ..research.indicators import atr as atr_series
 
@@ -97,7 +97,7 @@ def summary(db: Session, md: MarketDataService, p: Portfolio) -> dict:
     """Headline numbers for the list page (errors are reported, not raised)."""
     txs = [to_tx(r) for r in p.transactions]
     base = {"id": p.id, "name": p.name, "baseCurrency": p.base_currency, "kind": p.kind, "note": p.note,
-            "createdAt": p.created_at.isoformat() + "Z", "transactions": len(txs), "holdings": 0,
+            "taxable": p.taxable, "createdAt": p.created_at.isoformat() + "Z", "transactions": len(txs), "holdings": 0,
             "summary": None, "error": None}
     try:
         rates = Rates(md, needs_fx(p, txs))
@@ -114,7 +114,7 @@ def detail(db: Session, md: MarketDataService, p: Portfolio) -> dict:
     rows = list(p.transactions)
     txs = [to_tx(r) for r in rows]
     out = {"id": p.id, "name": p.name, "baseCurrency": p.base_currency, "kind": p.kind, "note": p.note,
-           "createdAt": p.created_at.isoformat() + "Z", "error": None, "pricesAsOf": None, "fxRate": None,
+           "taxable": p.taxable, "createdAt": p.created_at.isoformat() + "Z", "error": None, "pricesAsOf": None, "fxRate": None,
            "holdings": [], "cash": [], "summary": None, "byCurrency": [], "history": [],
            "transactions": [_tx_out(r) for r in reversed(rows)], "orders": orders(db, p)}
     try:
@@ -232,9 +232,9 @@ def _tx_out(r: PortfolioTransaction) -> dict:
             "cash": to_tx(r).moves()}
 
 
-def add(db: Session, md: MarketDataService, p: Portfolio, data: dict, *, commit: bool = True) -> PortfolioTransaction:
-    """Checks an entry against the whole ledger, then saves it (or only flushes it, with commit=False,
-    for a caller that saves several together). Raises LedgerError."""
+def build(md: MarketDataService, p: Portfolio, data: dict) -> PortfolioTransaction:
+    """Checks one entry's own fields (not yet against the ledger) and returns it unsaved. Fetches
+    prices for a stock not seen before. Raises LedgerError."""
     kind = data["kind"]
     if kind not in engine.KINDS:
         raise LedgerError(f"Unknown entry type: {kind}.")
@@ -270,18 +270,51 @@ def add(db: Session, md: MarketDataService, p: Portfolio, data: dict, *, commit:
             raise LedgerError("Enter an amount above zero.")
         currency = data.get("currency") or p.base_currency
         if kind == "dividend":
-            ticker = validate_ticker(data["ticker"]) if data.get("ticker") else None
+            try:
+                ticker = validate_ticker(data["ticker"]) if data.get("ticker") else None
+            except MarketDataError as exc:
+                raise LedgerError(str(exc)) from exc
     if currency not in engine.CURRENCIES:
         raise LedgerError("Currency must be CAD or USD.")
     row = PortfolioTransaction(portfolio_id=p.id, kind=kind, day=day, ticker=ticker, quantity=quantity, price=price,
                                amount=amount, fee=fee if kind in ("buy", "sell") else 0.0, currency=currency,
                                note=(data.get("note") or "").strip()[:300])
-    candidate = [to_tx(r) for r in p.transactions] + [to_tx(row)]
     if kind == "exchange":
         _check_rate(md, row)
+    return row
+
+
+_fx_tried: dict[str, date] = {}     # earliest day a USD/CAD fetch was tried for, this process
+
+
+def ensure_fx_since(md: MarketDataService, day: date) -> None:
+    """Fetches up to ten years of USD/CAD when the saved rates don't go back to `day` (once per
+    process for a given depth: older entries use the earliest saved rate)."""
+    cov = md.coverage([FX_TICKER]).get(FX_TICKER)
+    if cov and cov["first"] <= day + timedelta(days=7):
+        return
+    tried = _fx_tried.get("day")
+    if cov and tried and tried <= day:
+        return
+    _fx_tried["day"] = min(day, tried) if tried else day
+    try:
+        md.history(FX_TICKER, "10y" if (date.today() - day).days > 4 * 365 else "5y", fallback=False)
+    except MarketDataError:
+        pass                                     # Rates() says so if none is saved at all
+
+
+def _replay_with(md: MarketDataService, p: Portfolio, new: list[PortfolioTransaction]) -> None:
+    candidate = [to_tx(r) for r in p.transactions] + [to_tx(r) for r in new]
     if needs_fx(p, candidate):
-        ensure_prices(md, [FX_TICKER])
+        ensure_fx_since(md, min(t.day for t in candidate))
     engine.replay(candidate, p.base_currency, Rates(md, needs_fx(p, candidate)).fx, paper=p.kind == "paper")
+
+
+def add(db: Session, md: MarketDataService, p: Portfolio, data: dict, *, commit: bool = True) -> PortfolioTransaction:
+    """Checks an entry against the whole ledger, then saves it (or only flushes it, with commit=False,
+    for a caller that saves several together). Raises LedgerError."""
+    row = build(md, p, data)
+    _replay_with(md, p, [row])
     db.add(row)
     if commit:
         db.commit()
@@ -290,6 +323,55 @@ def add(db: Session, md: MarketDataService, p: Portfolio, data: dict, *, commit:
         db.flush()
         db.refresh(p)          # so the next check sees this entry
     return row
+
+
+def add_many(db: Session, md: MarketDataService, p: Portfolio, entries: list[tuple[str, dict]]) -> int:
+    """Saves several entries at once, in the order given (each with a label for messages, such as
+    "Line 12"), after checking each and then the whole ledger with all of them. All or nothing.
+    Raises LedgerError."""
+    rows = []
+    for label, data in entries:
+        try:
+            rows.append(build(md, p, data))
+        except LedgerError as exc:
+            raise LedgerError(f"{label}: {exc}") from exc
+    if rows:
+        _replay_with(md, p, rows)
+    for r in rows:
+        db.add(r)
+        db.flush()             # ids in this order, so same-day entries keep it in the ledger
+    db.commit()
+    return len(rows)
+
+
+def import_preview(md: MarketDataService, p: Portfolio, frame: pd.DataFrame, opts: importer.Options) -> dict:
+    """Parses a broker CSV into entries, marks those already in the ledger, and checks that each
+    stock has prices (fetching them, as an entry would)."""
+    parsed = importer.parse(frame, opts)
+    rows: list[importer.Row] = parsed["rows"]
+    existing = [importer.key(r.kind, r.day.isoformat(), r.ticker, r.quantity, r.price, r.amount)
+                for r in p.transactions]
+    importer.mark_duplicates(rows, existing)
+    tickers = sorted({r.ticker for r in rows if r.status == "ok" and r.kind in ("buy", "sell") and r.ticker})
+    bad: dict[str, str] = {}
+    for t in tickers:
+        try:
+            validate_ticker(t)
+        except MarketDataError as exc:
+            bad[t] = str(exc)
+    for f in ensure_prices(md, [t for t in tickers if t not in bad]):
+        bad[f["ticker"]] = f["error"]
+    future = date.today().isoformat()
+    for r in rows:
+        if r.status != "ok":
+            continue
+        if r.ticker in bad and r.kind in ("buy", "sell"):
+            r.status, r.message = "error", f"{r.ticker}: {bad[r.ticker]}"
+        elif r.day > future:
+            r.status, r.message = "error", "The date is in the future."
+    rows = importer.chronological(rows, parsed["order"])
+    counts = {s: sum(1 for r in rows if r.status == s) for s in ("ok", "duplicate", "skipped", "error")}
+    return {**parsed, "rows": [importer.out(r) for r in rows], "counts": counts}
 
 
 # ---------- risk ----------
