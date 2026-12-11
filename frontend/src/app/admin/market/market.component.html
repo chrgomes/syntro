@@ -347,9 +347,30 @@
         @if (re.ticker === s.ticker) { <p class="err" role="alert">Report: {{ re.message }}</p> }
       }
       @if (chart(); as c) {
-        <app-candlestick-chart [points]="c.points" [forecast]="chartForecast()" [height]="340" />
+        <div class="ind-toggles" role="group" aria-label="Indicators">
+          <span class="soft">Indicators</span>
+          @for (o of indicatorOptions; track o.key) {
+            <label [title]="o.help"><input type="checkbox" [checked]="indicatorsOn().has(o.key)" (change)="toggleIndicator(o.key)" /> {{ o.label }}</label>
+          }
+        </div>
+        <app-candlestick-chart [points]="c.points" [forecast]="chartForecast()" [height]="340"
+                               [lines]="chartLines()" [band]="chartBand()" [panes]="chartPanes()" />
         <p class="note">{{ c.source }}@if (s.saved) { · {{ s.saved.days }} days saved since {{ s.saved.first | date: 'MMM y' }} }</p>
         @if (c.stale) { <p class="err">Live prices are unavailable, so this chart uses saved prices.</p> }
+        @if (c.readings.length) {
+          <h3 class="sub-h">Technical readings <span class="soft">· {{ c.points.at(-1)?.date | date: 'MMM d, y' }} close</span></h3>
+          <ul class="readings">
+            @for (r of c.readings; track r.key) {
+              <li>
+                <span class="r-tone" [class.up]="r.tone === 'up'" [class.down]="r.tone === 'down'" aria-hidden="true">{{ r.tone === 'up' ? '▲' : r.tone === 'down' ? '▼' : '●' }}</span>
+                <span class="r-label">{{ r.label }}</span>
+                <span class="r-value">{{ readingValue(r) }}</span>
+                <span class="r-text">{{ r.text }}</span>
+              </li>
+            }
+          </ul>
+          <p class="note">These describe recent price behaviour. They are widely watched, but none predicts the next move on its own.</p>
+        }
       } @else if (chartError()) {
         <p class="err" role="alert">{{ chartError() }}</p>
       } @else {

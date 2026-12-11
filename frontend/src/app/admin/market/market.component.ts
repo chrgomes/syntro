@@ -4,14 +4,22 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Subscription, catchError, filter, of, switchMap, timer } from 'rxjs';
 
-import { CandleForecast, CandlestickChartComponent } from '../predictor/components/candlestick-chart/candlestick-chart.component';
+import {
+  CandleForecast,
+  CandlestickChartComponent,
+  ChartBand,
+  ChartLine,
+  ChartPane,
+} from '../predictor/components/candlestick-chart/candlestick-chart.component';
 import { Batch, Quote, RunSummary } from '../predictor/models';
 import { PredictorApiService } from '../predictor/predictor-api.service';
 import { MarketApiService } from './market-api.service';
 import {
   Benchmark,
   MarketAnalytics,
-  PriceHistory,
+  IndicatorHistory,
+  IndicatorPoint,
+  IndicatorReading,
   ScoreBand,
   ScoreFactor,
   ScoreFactorInfo,
@@ -34,6 +42,10 @@ const BENCHMARK_NAMES: Record<string, string> = {
   DIA: 'Dow Jones',
   '^GSPTSE': 'TSX Composite',
 };
+
+export type IndicatorKey = 'ma' | 'bb' | 'rsi' | 'macd';
+const INDICATOR_KEY = 'syntro-indicators';
+const DEFAULT_INDICATORS: IndicatorKey[] = ['ma', 'rsi'];
 
 export const BAND_LABEL: Record<ScoreBand, string> = { strong: 'Strong', mixed: 'Mixed', weak: 'Weak' };
 
@@ -85,7 +97,54 @@ export class MarketComponent implements OnInit {
   readonly adding = signal(false);
 
   readonly selectedId = signal<number | null>(null);
-  readonly chart = signal<PriceHistory | null>(null);
+  readonly chart = signal<IndicatorHistory | null>(null);
+  readonly indicatorOptions: { key: IndicatorKey; label: string; help: string }[] = [
+    { key: 'ma', label: 'Moving averages', help: '20-, 50- and 200-day simple moving averages of the close' },
+    { key: 'bb', label: 'Bollinger bands', help: '20-day average ± 2 standard deviations: where most closes fall' },
+    { key: 'rsi', label: 'RSI', help: '14-day Relative Strength Index: above 70 overbought, below 30 oversold' },
+    { key: 'macd', label: 'MACD', help: '12-day EMA minus 26-day EMA, with its 9-day signal line and the gap as bars' },
+  ];
+  readonly indicatorsOn = signal<Set<IndicatorKey>>(this.readIndicators());
+
+  private readonly pointSeries = (key: keyof IndicatorPoint) =>
+    (this.chart()?.points ?? []).map((p) => (p[key] as number | null | undefined) ?? null);
+
+  readonly chartLines = computed<ChartLine[]>(() => {
+    if (!this.indicatorsOn().has('ma')) return [];
+    return [
+      { key: 'sma20', label: '20-day average', color: 'var(--series-1)', values: this.pointSeries('sma20') },
+      { key: 'sma50', label: '50-day average', color: 'var(--series-2)', values: this.pointSeries('sma50') },
+      { key: 'sma200', label: '200-day average', color: 'var(--series-3)', values: this.pointSeries('sma200') },
+    ];
+  });
+
+  readonly chartBand = computed<ChartBand | null>(() =>
+    this.indicatorsOn().has('bb')
+      ? { label: 'Bollinger bands', color: 'var(--text-muted)', upper: this.pointSeries('bbUpper'), lower: this.pointSeries('bbLower') }
+      : null,
+  );
+
+  readonly chartPanes = computed<ChartPane[]>(() => {
+    const on = this.indicatorsOn();
+    const panes: ChartPane[] = [];
+    if (on.has('rsi')) {
+      panes.push({
+        key: 'rsi', label: 'RSI (14)', domain: [0, 100], refs: [30, 70], decimals: 1,
+        lines: [{ key: 'rsi', label: 'RSI', color: 'var(--series-1)', values: this.pointSeries('rsi') }],
+      });
+    }
+    if (on.has('macd')) {
+      panes.push({
+        key: 'macd', label: 'MACD (12, 26, 9)', decimals: 2,
+        lines: [
+          { key: 'macd', label: 'MACD', color: 'var(--series-1)', values: this.pointSeries('macd') },
+          { key: 'signal', label: 'Signal', color: 'var(--series-2)', values: this.pointSeries('macdSignal') },
+        ],
+        bars: { label: 'MACD − signal', values: this.pointSeries('macdHist') },
+      });
+    }
+    return panes;
+  });
   readonly chartError = signal('');
   readonly recentRuns = signal<RunSummary[]>([]);
   editNote = '';
@@ -295,7 +354,7 @@ export class MarketComponent implements OnInit {
     this.chart.set(null);
     this.chartError.set('');
     this.recentRuns.set([]);
-    this.api.history(item.ticker, '1y').subscribe({
+    this.api.indicators(item.ticker, '1y').subscribe({
       next: (h) => this.chart.set(h),
       error: (e: Error) => this.chartError.set(e.message),
     });
@@ -303,6 +362,42 @@ export class MarketComponent implements OnInit {
       next: (r) => this.recentRuns.set(r.items),
       error: () => this.recentRuns.set([]),
     });
+  }
+
+  toggleIndicator(key: IndicatorKey): void {
+    const next = new Set(this.indicatorsOn());
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    this.indicatorsOn.set(next);
+    try {
+      localStorage.setItem(INDICATOR_KEY, JSON.stringify([...next]));
+    } catch {
+      /* not saved: the choice lasts for this visit */
+    }
+  }
+
+  private readIndicators(): Set<IndicatorKey> {
+    try {
+      const saved = JSON.parse(localStorage.getItem(INDICATOR_KEY) ?? 'null');
+      if (Array.isArray(saved)) return new Set(saved.filter((k) => ['ma', 'bb', 'rsi', 'macd'].includes(k)));
+    } catch {
+      /* fall through to the defaults */
+    }
+    return new Set(DEFAULT_INDICATORS);
+  }
+
+  /** The reading's number: "+8.2% vs 200-day", "RSI 62", "%B 0.74". */
+  readingValue(r: IndicatorReading): string {
+    switch (r.unit) {
+      case 'pct':
+        return `${r.key === 'atr' ? '' : r.value >= 0 ? '+' : ''}${(r.value * 100).toFixed(1)}%${r.valueLabel ? ' ' + r.valueLabel : ''}`;
+      case 'index':
+        return r.value.toFixed(0);
+      case 'ratio':
+        return `${r.valueLabel ?? ''} ${r.value.toFixed(2)}`.trim();
+      default:
+        return `${r.value >= 0 ? '+' : ''}${r.value.toFixed(2)}${r.valueLabel ? ' ' + r.valueLabel : ''}`;
+    }
   }
 
   saveNote(item: WatchlistItem): void {

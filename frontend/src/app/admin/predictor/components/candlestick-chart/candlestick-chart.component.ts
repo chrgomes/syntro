@@ -21,6 +21,39 @@ export interface CandleForecast {
   color: string;
 }
 
+/** A line on the price pane or in an indicator pane; values line up with `points` (null: no value). */
+export interface ChartLine {
+  key: string;
+  label: string;
+  color: string;
+  values: (number | null)[];
+}
+
+/** A shaded band on the price pane, such as Bollinger bands. */
+export interface ChartBand {
+  label: string;
+  color: string;
+  upper: (number | null)[];
+  lower: (number | null)[];
+}
+
+/** An indicator pane under the price chart, with its own scale. */
+export interface ChartPane {
+  key: string;
+  label: string;
+  lines: ChartLine[];
+  /** Histogram bars around zero, coloured up/down. */
+  bars?: { label: string; values: (number | null)[] };
+  /** Dashed reference levels, labelled on the axis (e.g. 30 and 70 for RSI). */
+  refs?: number[];
+  /** Fixed scale; otherwise it fits the visible values. */
+  domain?: [number, number];
+  decimals?: number;
+}
+
+const PANE_H = 84;
+const PANE_GAP = 24;
+
 export type CandleRange = '1M' | '3M' | '6M' | '1Y';
 
 const RANGE_BARS: Record<CandleRange, number> = { '1M': 21, '3M': 63, '6M': 126, '1Y': 250 };
@@ -33,6 +66,8 @@ interface Candle extends PricePoint {
   high: number;
   low: number;
   index: number;
+  /** Position in `points`, for looking up line values. */
+  src: number;
   pattern?: CandlePattern;
 }
 
@@ -52,6 +87,11 @@ export class CandlestickChartComponent {
   readonly patterns = input<CandlePattern[]>([]);
   readonly forecast = input<CandleForecast | null>(null);
   readonly height = input(380);
+  readonly lines = input<ChartLine[]>([]);
+  readonly band = input<ChartBand | null>(null);
+  readonly panes = input<ChartPane[]>([]);
+  /** Full SVG height: the price and volume area plus any indicator panes. */
+  readonly totalHeight = computed(() => this.height() + this.panes().length * (PANE_H + PANE_GAP));
 
   readonly ranges: CandleRange[] = ['1M', '3M', '6M', '1Y'];
   readonly range = signal<CandleRange>('3M');
@@ -78,10 +118,12 @@ export class CandlestickChartComponent {
   /** Visible candles (only rows with full OHLC), newest last, with their pattern. */
   readonly candles = computed<Candle[]>(() => {
     const byDate = new Map(this.patterns().map((p) => [p.date, p]));
-    const all = this.points().filter(
-      (p): p is PricePoint & { open: number; high: number; low: number } =>
-        p.open !== undefined && p.high !== undefined && p.low !== undefined,
-    );
+    const all = this.points()
+      .map((p, src) => ({ ...p, src }))
+      .filter(
+        (p): p is PricePoint & { open: number; high: number; low: number; src: number } =>
+          p.open !== undefined && p.high !== undefined && p.low !== undefined,
+      );
     return all.slice(-RANGE_BARS[this.range()]).map((p, index) => ({ ...p, index, pattern: byDate.get(p.date) }));
   });
 
@@ -108,6 +150,17 @@ export class CandlestickChartComponent {
     if (f) {
       lows.push(f.low);
       highs.push(f.high);
+    }
+    const b = this.band();
+    const series = [...this.lines().map((l) => l.values), ...(b ? [b.upper, b.lower] : [])];
+    for (const values of series) {
+      for (const c of cs) {
+        const v = values[c.src];
+        if (v !== null && v !== undefined) {
+          lows.push(v);
+          highs.push(v);
+        }
+      }
     }
     if (!lows.length) return { y0: 0, y1: 1 };
     const lo = Math.min(...lows);
@@ -185,6 +238,80 @@ export class CandlestickChartComponent {
     };
   });
 
+  readonly linePaths = computed(() =>
+    this.lines().map((l) => ({ ...l, d: this.path(l.values, (v) => this.y(v)) })),
+  );
+
+  readonly bandPath = computed(() => {
+    const b = this.band();
+    if (!b) return null;
+    const cs = this.candles();
+    const runs: string[] = [];
+    let run: Candle[] = [];
+    const flush = () => {
+      if (run.length > 1) {
+        const top = run.map((c) => `${this.x(c.index).toFixed(1)},${this.y(b.upper[c.src]!).toFixed(1)}`);
+        const bottom = run.map((c) => `${this.x(c.index).toFixed(1)},${this.y(b.lower[c.src]!).toFixed(1)}`).reverse();
+        runs.push(`M${top.join('L')}L${bottom.join('L')}Z`);
+      }
+      run = [];
+    };
+    for (const c of cs) {
+      if (b.upper[c.src] != null && b.lower[c.src] != null) run.push(c);
+      else flush();
+    }
+    flush();
+    return {
+      ...b,
+      area: runs.join(''),
+      upperD: this.path(b.upper, (v) => this.y(v)),
+      lowerD: this.path(b.lower, (v) => this.y(v)),
+    };
+  });
+
+  /** Indicator panes, each with its own vertical scale. */
+  readonly paneShapes = computed(() => {
+    const cs = this.candles();
+    const { volBottom, step } = this.layout();
+    const barW = Math.max(1, Math.min(10, step * 0.6));
+    return this.panes().map((pane, i) => {
+      const top = volBottom + PANE_GAP + i * (PANE_H + PANE_GAP);
+      const bottom = top + PANE_H;
+      const visible: number[] = [];
+      for (const values of [...pane.lines.map((l) => l.values), ...(pane.bars ? [pane.bars.values] : [])]) {
+        for (const c of cs) {
+          const v = values[c.src];
+          if (v !== null && v !== undefined) visible.push(v);
+        }
+      }
+      let [y0, y1] = pane.domain ?? [Math.min(0, ...visible), Math.max(0, ...visible)];
+      if (!pane.domain) {
+        const pad = (y1 - y0 || 1) * 0.08;
+        y0 -= pad;
+        y1 += pad;
+      }
+      const y = (v: number) => top + (1 - (v - y0) / (y1 - y0)) * PANE_H;
+      const decimals = pane.decimals ?? 2;
+      const ticks = (pane.refs ?? niceTicks(y0, y1, 2)).map((v) => ({ v, y: y(v), label: v.toFixed(pane.refs ? 0 : decimals) }));
+      const zero = !pane.domain && y0 < 0 && y1 > 0 ? y(0) : null;
+      const bars = pane.bars
+        ? cs.flatMap((c) => {
+            const v = pane.bars!.values[c.src];
+            if (v === null || v === undefined) return [];
+            const yv = y(v);
+            const y0px = y(0);
+            return [{ key: c.date, x: this.x(c.index) - barW / 2, y: Math.min(yv, y0px), h: Math.max(0.5, Math.abs(yv - y0px)), color: v >= 0 ? UP : DOWN }];
+          })
+        : [];
+      const lines = pane.lines.map((l) => ({ ...l, d: this.path(l.values, y) }));
+      const last = cs.at(-1);
+      const readout = last
+        ? pane.lines.map((l) => ({ label: l.label, color: l.color, value: l.values[last.src] }))
+        : [];
+      return { ...pane, top, bottom, ticks, zero, bars, barW, lines, decimals, readout, refs: pane.refs ?? [], y };
+    });
+  });
+
   readonly yTicks = computed(() => {
     const { y0, y1 } = this.yDomain();
     return niceTicks(y0, y1, 5).map((v) => ({ v, y: this.y(v), label: formatValue(v) }));
@@ -219,11 +346,26 @@ export class CandlestickChartComponent {
     const prev = i ? this.candles()[i - 1] : undefined;
     const change = prev ? c.close / prev.close - 1 : null;
     const x = this.x(c.index);
-    const lines = 5 + (c.volume !== undefined ? 1 : 0) + (c.pattern ? 1 : 0);
-    const boxW = 196;
-    const boxH = 26 + lines * 17;
+    const extra: { label: string; color: string; value: string }[] = [];
+    for (const l of this.lines()) extra.push({ label: l.label, color: l.color, value: this.fmt(l.values[c.src], formatValue) });
+    const b = this.band();
+    if (b) {
+      const u = b.upper[c.src];
+      const lo = b.lower[c.src];
+      extra.push({ label: b.label, color: b.color, value: u != null && lo != null ? `${formatValue(lo)}–${formatValue(u)}` : '–' });
+    }
+    for (const p of this.panes()) {
+      const d = p.decimals ?? 2;
+      for (const l of p.lines) extra.push({ label: l.label, color: l.color, value: this.fmt(l.values[c.src], (v) => v.toFixed(d)) });
+      if (p.bars) extra.push({ label: p.bars.label, color: '', value: this.fmt(p.bars.values[c.src], (v) => v.toFixed(d)) });
+    }
+    const base = 5 + (c.volume !== undefined ? 1 : 0) + (c.pattern ? 1 : 0);
+    const lastBaseY = 38 + (base - 2) * 17;       // y of the last OHLC / volume / pattern row
+    const boxW = extra.some((e) => e.value.length > 12) ? 250 : 196;
+    const boxH = extra.length ? lastBaseY + 25 + (extra.length - 1) * 17 + 12 : 26 + base * 17;
     const boxX = x + boxW + 14 > this.width() - M.right ? Math.max(M.left, x - boxW - 14) : x + 14;
-    return { c, x, change, boxX, boxY: M.top + 4, boxW, boxH, date: formatDate(c.date, true) };
+    const extraRows = extra.map((e, k) => ({ ...e, y: lastBaseY + 25 + k * 17 }));
+    return { c, x, change, boxX, boxY: M.top + 4, boxW, boxH, extraRows, date: formatDate(c.date, true) };
   });
 
   x(slot: number): number {
@@ -235,6 +377,26 @@ export class CandlestickChartComponent {
     const { y0, y1 } = this.yDomain();
     const { priceTop, priceBottom } = this.layout();
     return priceTop + (1 - (value - y0) / (y1 - y0)) * (priceBottom - priceTop);
+  }
+
+  /** SVG path through the visible candles' values, broken where a value is missing. */
+  private path(values: (number | null)[], y: (v: number) => number): string {
+    let d = '';
+    let pen = false;
+    for (const c of this.candles()) {
+      const v = values[c.src];
+      if (v === null || v === undefined) {
+        pen = false;
+        continue;
+      }
+      d += `${pen ? 'L' : 'M'}${this.x(c.index).toFixed(1)},${y(v).toFixed(1)}`;
+      pen = true;
+    }
+    return d;
+  }
+
+  private fmt(v: number | null | undefined, f: (v: number) => string): string {
+    return v === null || v === undefined ? '–' : f(v);
   }
 
   setRange(r: CandleRange): void {

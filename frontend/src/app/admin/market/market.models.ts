@@ -170,3 +170,43 @@ export interface ScoresResponse {
   scores: ScoreRow[];
   snapshotsAdded: number;
 }
+
+/** A daily bar with technical indicators (null while an indicator is still warming up). */
+export interface IndicatorPoint {
+  date: string;
+  open?: number;
+  high?: number;
+  low?: number;
+  close: number;
+  volume?: number;
+  sma20: number | null;
+  sma50: number | null;
+  sma200: number | null;
+  bbUpper: number | null;
+  bbLower: number | null;
+  rsi: number | null;
+  macd: number | null;
+  macdSignal: number | null;
+  macdHist: number | null;
+  atr: number | null;
+}
+
+/** A plain-language reading of one indicator on the latest day. */
+export interface IndicatorReading {
+  key: 'trend' | 'rsi' | 'macd' | 'bollinger' | 'atr';
+  label: string;
+  value: number;
+  unit: 'pct' | 'index' | 'price' | 'ratio';
+  valueLabel?: string;
+  text: string;
+  tone: 'up' | 'down' | 'neutral';
+}
+
+export interface IndicatorHistory {
+  ticker: string;
+  period: string;
+  source: string;
+  stale: boolean;
+  points: IndicatorPoint[];
+  readings: IndicatorReading[];
+}

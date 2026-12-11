@@ -165,3 +165,19 @@
 .down-text {
   fill: var(--negative);
 }
+
+.legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 6px; padding: 0; font-size: 12px; color: var(--text-muted); }
+.legend li { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+.band-swatch { height: 10px; opacity: 0.35; }
+.ind-line { fill: none; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.band-area { opacity: 0.12; stroke: none; }
+.band-edge { fill: none; stroke-width: 1; opacity: 0.55; }
+.pane-frame { fill: none; stroke: var(--border); stroke-width: 1; }
+.pane-label { font-size: 11px; fill: var(--text-muted); }
+.pane-name { font-weight: 600; fill: var(--text); }
+.pane-swatch { font-size: 10px; }
+.ref-line { stroke: var(--text-muted); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.6; }
+.zero-line { stroke: var(--text-muted); stroke-width: 1; opacity: 0.6; }
+.pane-bar { opacity: 0.55; }
+.tooltip-sep { stroke: var(--border); stroke-width: 1; }

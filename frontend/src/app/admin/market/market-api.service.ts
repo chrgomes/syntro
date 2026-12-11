@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, throwError } from 'rxjs';
 
 import {
+  IndicatorHistory,
   MarketAnalytics,
   PriceHistory,
   QuotesResponse,
@@ -46,6 +47,12 @@ export class MarketApiService {
   history(ticker: string, period = '1y'): Observable<PriceHistory> {
     const params = new HttpParams().set('period', period);
     return this.wrap(this.http.get<PriceHistory>(`${this.base}/history/${encodeURIComponent(ticker)}`, { params }));
+  }
+
+  /** Daily bars with technical indicators, and a reading of each for the latest day. */
+  indicators(ticker: string, period = '1y'): Observable<IndicatorHistory> {
+    const params = new HttpParams().set('period', period);
+    return this.wrap(this.http.get<IndicatorHistory>(`${this.base}/indicators/${encodeURIComponent(ticker)}`, { params }));
   }
 
   analytics(): Observable<MarketAnalytics> {

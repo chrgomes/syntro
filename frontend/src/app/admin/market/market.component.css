@@ -85,3 +85,16 @@ tr.sel { background: var(--accent-soft); }
 @media (max-width: 600px) {
   .score-table .sub { display: inline; margin: 0 0 0 6px; }
 }
+
+.ind-toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 13px; margin-bottom: 10px; }
+.ind-toggles label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; cursor: pointer; }
+.ind-toggles input { width: auto; min-width: 0; min-height: 0; height: auto; margin: 0; accent-color: var(--link); }
+.readings { list-style: none; padding: 0; margin: 4px 0 8px; display: grid; gap: 8px; }
+.readings li { display: grid; grid-template-columns: 16px minmax(150px, 190px) minmax(110px, 150px) 1fr; gap: 10px; align-items: baseline; font-size: 14px; }
+.r-tone { font-size: 11px; color: var(--soft); }
+.r-label { font-weight: 600; }
+.r-value { font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 700px) {
+  .readings li { grid-template-columns: 16px 1fr auto; }
+  .r-text { grid-column: 2 / -1; color: var(--soft); }
+}

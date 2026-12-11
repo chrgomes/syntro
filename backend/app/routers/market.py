@@ -9,6 +9,7 @@ history, live quotes, and the latest forecast for each stock. Admin sign-in requ
   POST   /api/admin/market/refresh               fetch recent prices for every watched ticker
   GET    /api/admin/market/quotes?tickers=A,B    live quotes (cached 30 s by the provider)
   GET    /api/admin/market/history/{ticker}      daily bars for a chart (saved as they're fetched)
+  GET    /api/admin/market/indicators/{ticker}   daily bars with technical indicators, and a reading of each
   GET    /api/admin/market/analytics             returns, volatility, drawdowns, correlations (DuckDB)
   GET    /api/admin/market/export.zip            research data as Parquet files (DuckDB)
   GET    /api/admin/market/scores                opportunity scores (saves the day's first snapshot)
@@ -33,7 +34,7 @@ from ..marketdata import MarketDataError, get_provider, market_data, validate_ti
 from ..models import PredictionRun, WatchlistItem, now
 from ..predictor import service
 from ..research.export import export_zip
-from ..research import scoring
+from ..research import indicators, scoring
 from ..research.quant import CSP as REPORT_CSP, ReportError, risk_metrics, tearsheet_html
 from ..research.stats import market_stats
 from ..security import require_admin
@@ -307,6 +308,26 @@ def report(ticker: str, db: Session = Depends(get_db)):
         "Content-Disposition": f'inline; filename="{info["ticker"]}-report.html"',
     }
     return HTMLResponse(html, headers=headers)
+
+
+INDICATOR_PERIODS = {"3mo": 63, "6mo": 126, "1y": 252, "2y": 504}
+
+
+@router.get("/indicators/{ticker}")
+def ticker_indicators(ticker: str, period: str = Query("1y"), db: Session = Depends(get_db)):
+    """Bars for the period plus indicators, computed over a year more so the 200-day average is ready."""
+    if period not in INDICATOR_PERIODS:
+        raise HTTPException(400, f"period must be one of {', '.join(INDICATOR_PERIODS)}")
+    fetch = "3y" if period == "2y" else "2y"
+    try:
+        h = market_data(db).history(ticker, fetch)
+    except MarketDataError as exc:
+        raise HTTPException(404 if "No price data" in str(exc) else 502, str(exc)) from exc
+    frame = h.frame.dropna(subset=["Close"])
+    ind = indicators.compute(frame)
+    return {"ticker": validate_ticker(ticker), "period": period, "source": h.source, "stale": h.stale,
+            "points": indicators.series(frame, ind, INDICATOR_PERIODS[period]),
+            "readings": indicators.readings(frame, ind) if len(frame) else []}
 
 
 @router.get("/history/{ticker}")

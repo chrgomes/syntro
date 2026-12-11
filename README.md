@@ -178,7 +178,12 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   record. The batch's progress is kept in memory, so it assumes the API runs as one process (as it does
   locally); a restart forgets the progress but never the saved forecasts.
 - Opening a stock shows a one-year candlestick chart with the pending forecast's range, recent forecasts, and
-  a link to run a new one in the Predictor. Prices refresh on page load; if Yahoo is down, saved prices are used.
+  a link to run a new one in the Predictor.
+- **Technical indicators** on that chart, each switched on or off (the choice is kept in the browser): 20-, 50-
+  and 200-day moving averages and Bollinger bands (20, 2) on the price, with RSI (14) and MACD (12, 26, 9) in
+  panes below. Under the chart, a plain-language reading of each for the latest close, including ATR (14) as a
+  typical day's range. Computed in `app/research/indicators.py` (Wilder's smoothing for RSI and ATR) over two
+  years of prices, so the 200-day average is ready from the first day shown. Prices refresh on page load; if Yahoo is down, saved prices are used.
 - **Performance and risk**, computed with [DuckDB](https://duckdb.org) from saved prices: returns over 1 week,
   1, 3 and 12 months and year to date, volatility, distance from the 52-week high, the worst drop of the past
   year, and a correlation grid showing which stocks move together. DuckDB runs inside the API (no server to
@@ -278,6 +283,7 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET/POST/PATCH/DELETE | `/api/admin/market/watchlist[/{id}]` | Market dashboard watchlist |
 | POST | `/api/admin/market/refresh` | Fetch and save recent prices for the watchlist and benchmarks |
 | GET | `/api/admin/market/quotes?tickers=`, `/history/{ticker}?period=` | Live quotes, chart prices |
+| GET | `/api/admin/market/indicators/{ticker}?period=1y` | Daily bars with SMA, Bollinger, RSI, MACD and ATR, plus a reading of each |
 | GET | `/api/admin/market/analytics` | Returns, volatility, drawdowns, correlations (DuckDB); Sharpe, Sortino, beta, win rate, CAGR (QuantStats) |
 | GET | `/api/admin/market/scores` | Opportunity scores; saves the day's first snapshot per stock |
 | PUT | `/api/admin/market/scores/weights` | Change the factor weights (0–100 each), returns the new scores |
