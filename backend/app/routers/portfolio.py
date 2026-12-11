@@ -18,6 +18,11 @@ prices), each valued in CAD or USD. Admin sign-in required.
   GET    /api/admin/portfolios/{id}/size?ticker=...    position size for a buy, from a stop and a risk budget
   POST   /api/admin/portfolios/{id}/import/preview     read a broker CSV into entries, without saving (tracked)
   POST   /api/admin/portfolios/{id}/import             save the CSV's entries, all or nothing (tracked)
+  GET    /api/admin/portfolios/{id}/actions            dividends and splits found in the market data
+                                                       that the ledger doesn't have yet
+  POST   /api/admin/portfolios/{id}/actions/apply      add chosen ones, all or nothing
+  POST   /api/admin/portfolios/{id}/actions/dismiss    hide chosen ones for good
+  POST   /api/admin/portfolios/{id}/actions/restore    bring back every dismissed one
 """
 from __future__ import annotations
 
@@ -58,7 +63,7 @@ class PortfolioPatch(BaseModel):
 
 
 class TransactionIn(BaseModel):
-    kind: Literal["buy", "sell", "deposit", "withdraw", "dividend", "exchange"]
+    kind: Literal["buy", "sell", "deposit", "withdraw", "dividend", "exchange", "split"]
     day: date
     ticker: str | None = Field(default=None, max_length=15)
     quantity: float | None = Field(default=None, gt=0, le=1e9)
@@ -152,6 +157,8 @@ def add_transaction(pid: int, body: TransactionIn, db: Session = Depends(get_db)
     p = _get(db, pid)
     if p.kind == "paper" and body.kind in ("buy", "sell"):
         raise HTTPException(409, "Paper portfolios trade at the live price: use Trade.")
+    if p.kind == "paper" and body.kind == "split":
+        raise HTTPException(409, "Add a paper portfolio's splits from the suggestions, which also adjust its open orders.")
     try:
         service.add(db, market_data(db), p, body.model_dump())
     except (LedgerError, MarketDataError) as exc:
@@ -268,8 +275,7 @@ def place_order(pid: int, body: OrderIn, db: Session = Depends(get_db)):
     if not lo * q["price"] <= body.price <= hi * q["price"]:
         raise HTTPException(422, f"{body.price:,.2f} is far from {ticker}'s price of {q['price']:,.2f}: check the order price.")
     if body.side == "sell":
-        held = sum(t.quantity if t.kind == "buy" else -t.quantity for t in p.transactions
-                   if t.ticker == ticker and t.kind in ("buy", "sell"))
+        held = engine.shares([service.to_tx(t) for t in p.transactions]).get(ticker, 0.0)
         pending = sum(o.quantity for o in db.scalars(select(PaperOrder).where(
             PaperOrder.portfolio_id == p.id, PaperOrder.status == "open", PaperOrder.side == "sell",
             PaperOrder.ticker == ticker)))
@@ -364,3 +370,53 @@ async def import_commit(pid: int, file: UploadFile = File(...), options: str = F
             "left": {"duplicate": preview["counts"]["duplicate"], "skipped": preview["counts"]["skipped"],
                      "error": preview["counts"]["error"], "excluded": len(preview["rows"]) - preview["counts"]["duplicate"]
                      - preview["counts"]["skipped"] - preview["counts"]["error"] - added}}
+
+
+# ---------- dividends and splits ----------
+class ActionPick(BaseModel):
+    id: str = Field(min_length=1, max_length=60)
+    day: date | None = None                                 # entry date; the ex-date when not given
+    withholding: float | None = Field(default=None, ge=0, le=50)   # % withheld from a dividend
+
+
+class ActionsApply(BaseModel):
+    items: list[ActionPick] = Field(min_length=1, max_length=500)
+
+
+class ActionsDismiss(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=500)
+
+
+@router.get("/{pid}/actions")
+def list_actions(pid: int, db: Session = Depends(get_db)):
+    return service.actions(market_data(db), _get(db, pid))
+
+
+@router.post("/{pid}/actions/apply")
+def apply_actions(pid: int, body: ActionsApply, db: Session = Depends(get_db)):
+    p = _get(db, pid)
+    md = market_data(db)
+    try:
+        added = service.apply_actions(db, md, p, [i.model_dump() for i in body.items])
+    except (LedgerError, MarketDataError) as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc)) from exc
+    db.refresh(p)
+    return {"added": added, "actions": service.actions(md, p), "portfolio": service.detail(db, md, p)}
+
+
+@router.post("/{pid}/actions/dismiss")
+def dismiss_actions(pid: int, body: ActionsDismiss, db: Session = Depends(get_db)):
+    p = _get(db, pid)
+    md = market_data(db)
+    n = service.dismiss_actions(db, md, p, body.ids)
+    db.refresh(p)
+    return {"dismissed": n, "actions": service.actions(md, p)}
+
+
+@router.post("/{pid}/actions/restore")
+def restore_actions(pid: int, db: Session = Depends(get_db)):
+    p = _get(db, pid)
+    n = service.restore_actions(db, p)
+    db.refresh(p)
+    return {"restored": n, "actions": service.actions(market_data(db), p)}

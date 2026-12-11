@@ -8,8 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..marketdata import MarketDataError, MarketDataService, validate_ticker
-from ..models import PaperOrder, Portfolio, PortfolioTransaction, PriceBar
-from . import engine, importer, risk as risk_math
+from ..models import DismissedAction, PaperOrder, Portfolio, PortfolioTransaction, PriceBar
+from . import actions as corp, engine, importer, risk as risk_math
 from .engine import FX_TICKER, LedgerError, Tx, listing_currency
 from ..research.indicators import atr as atr_series
 
@@ -84,13 +84,7 @@ def latest_closes(db: Session, tickers: list[str]) -> tuple[dict[str, float], di
 
 def held_before(txs: list[Tx], day: date | None) -> dict[str, float] | None:
     """Shares of each stock held before `day` (bought on or after it don't count in the day's change)."""
-    if day is None:
-        return None
-    out: dict[str, float] = {}
-    for t in txs:
-        if t.kind in ("buy", "sell") and t.day < day:
-            out[t.ticker] = out.get(t.ticker, 0.0) + (t.quantity if t.kind == "buy" else -t.quantity)
-    return out
+    return None if day is None else engine.shares(txs, before=day)
 
 
 def summary(db: Session, md: MarketDataService, p: Portfolio) -> dict:
@@ -259,6 +253,16 @@ def build(md: MarketDataService, p: Portfolio, data: dict) -> PortfolioTransacti
         failed = ensure_prices(md, [ticker])
         if failed:
             raise LedgerError(failed[0]["error"])
+    elif kind == "split":
+        try:
+            ticker = validate_ticker(data.get("ticker") or "")
+        except MarketDataError as exc:
+            raise LedgerError(str(exc)) from exc
+        quantity = data.get("quantity")
+        if not quantity or not engine.MIN_SPLIT <= quantity <= engine.MAX_SPLIT or abs(quantity - 1) < 1e-9:
+            raise LedgerError("Enter the split ratio: new shares per old share, such as 4 for a 4-for-1 split "
+                              "or 0.1 for a 1-for-10 consolidation.")
+        currency = listing_currency(ticker)
     elif kind == "exchange":
         amount, quantity = data.get("amount"), data.get("quantity")
         if not amount or amount <= 0 or not quantity or quantity <= 0:
@@ -372,6 +376,69 @@ def import_preview(md: MarketDataService, p: Portfolio, frame: pd.DataFrame, opt
     rows = importer.chronological(rows, parsed["order"])
     counts = {s: sum(1 for r in rows if r.status == s) for s in ("ok", "duplicate", "skipped", "error")}
     return {**parsed, "rows": [importer.out(r) for r in rows], "counts": counts}
+
+
+# ---------- dividends and splits ----------
+def actions(md: MarketDataService, p: Portfolio) -> dict:
+    """Dividends and splits from the market data that this portfolio's ledger doesn't have yet."""
+    txs = [to_tx(r) for r in p.transactions]
+    events, failed = {}, []
+    for t in sorted({t.ticker for t in txs if t.kind == "buy"}):
+        try:
+            events[t] = md.actions(t)
+        except MarketDataError as exc:
+            failed.append({"ticker": t, "error": str(exc)})
+    dismissed = {corp.Dismissed(d.ticker, d.kind, d.day) for d in p.dismissed_actions}
+    out = corp.suggest(txs, events, dismissed, date.today())
+    return {**out, "failed": failed, "dismissed": len(p.dismissed_actions), "source": md.provider.label}
+
+
+def apply_actions(db: Session, md: MarketDataService, p: Portfolio, picks: list[dict]) -> int:
+    """Adds the chosen suggestions (each {id, day?, withholding?}), all or nothing. A split in a
+    paper portfolio also adjusts its open orders for that stock. Raises LedgerError."""
+    found = {s["id"]: s for s in actions(md, p)["items"]}
+    entries = []
+    for pick in picks:
+        item = found.get(pick["id"])
+        if not item:
+            raise LedgerError("A suggestion is no longer there (already added or dismissed). Reload and try again.")
+        if pick.get("day") and pick["day"] < date.fromisoformat(item["day"]) - timedelta(days=7):
+            raise LedgerError(f"{item['ticker']}: the date can't be more than a week before the ex-date.")
+        label = f"{item['ticker']} {item['kind']} of {item['day']}"
+        entries.append((label, corp.entry(item, day=pick.get("day"), withholding=pick.get("withholding"))))
+    entries.sort(key=lambda e: (e[1]["day"], e[1]["kind"] != "split"))
+    n = add_many(db, md, p, entries)
+    if p.kind == "paper":
+        for _, e in entries:
+            if e["kind"] == "split":
+                for o in db.scalars(select(PaperOrder).where(PaperOrder.portfolio_id == p.id,
+                                                             PaperOrder.status == "open", PaperOrder.ticker == e["ticker"])):
+                    o.quantity *= e["quantity"]
+                    o.price /= e["quantity"]
+        db.commit()
+    return n
+
+
+def dismiss_actions(db: Session, md: MarketDataService, p: Portfolio, ids: list[str]) -> int:
+    found = {s["id"]: s for s in actions(md, p)["items"]}
+    n = 0
+    for i in ids:
+        item = found.get(i)
+        if item:
+            db.add(DismissedAction(portfolio_id=p.id, ticker=item["ticker"], kind=item["kind"],
+                                   day=date.fromisoformat(item["day"])))
+            n += 1
+    db.commit()
+    return n
+
+
+def restore_actions(db: Session, p: Portfolio) -> int:
+    """Brings back every dismissed suggestion."""
+    n = len(p.dismissed_actions)
+    for d in list(p.dismissed_actions):
+        db.delete(d)
+    db.commit()
+    return n
 
 
 # ---------- risk ----------

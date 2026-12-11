@@ -13,8 +13,10 @@ it. Shares: min(sold, bought in the window, held at the end) / sold. A denied lo
 ACB of the shares bought back when they're in a taxable account; bought back in a registered
 account, it's lost.
 
-Not covered: currency gains on US cash, options, return of capital, stock splits or mergers not
-entered as trades, and anything outside these ledgers. Rates are Yahoo's daily USD/CAD closes, not
+Splits: a split entry multiplies that account's shares and leaves the ACB alone, so the ACB per
+share falls in proportion.
+
+Not covered: currency gains on US cash, options, return of capital, mergers not entered as trades, and anything outside these ledgers. Rates are Yahoo's daily USD/CAD closes, not
 the Bank of Canada's. A starting point for a tax return, checked against the broker's slips.
 """
 from __future__ import annotations
@@ -24,7 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from .engine import Tx, listing_currency
+from .engine import Tx, listing_currency, shares
 
 INCLUSION_RATE = 0.5         # share of a net capital gain that's taxable (the 2024 increase was cancelled in 2025)
 WINDOW = timedelta(days=30)
@@ -42,17 +44,16 @@ class Entry:
 
 
 def _order(entries: list[Entry]) -> list[Entry]:
-    return sorted(entries, key=lambda e: (e.tx.day, e.tx.id if e.tx.id is not None else 0))
+    return sorted(entries, key=lambda e: (e.tx.day, e.tx.kind != "split", e.tx.id if e.tx.id is not None else 0))
 
 
 def _held(entries: list[Entry], ticker: str, day: date) -> float:
-    """Shares of `ticker` held across all accounts at the end of `day`."""
-    q = 0.0
+    """Shares of `ticker` held across all accounts at the end of `day`, splits applied."""
+    by_account: dict[int, list[Tx]] = defaultdict(list)
     for e in entries:
-        t = e.tx
-        if t.ticker == ticker and t.kind in ("buy", "sell") and t.day <= day:
-            q += t.quantity if t.kind == "buy" else -t.quantity
-    return max(q, 0.0)
+        if e.tx.ticker == ticker:
+            by_account[e.portfolio_id].append(e.tx)
+    return sum(shares(txs, through=day).get(ticker, 0.0) for txs in by_account.values())
 
 
 def superficial(entries: list[Entry], sale: Entry) -> tuple[float, float]:
@@ -75,16 +76,23 @@ def report(entries: list[Entry], year: int, to_cad: ToCad) -> dict:
     """Dispositions and dividends in `year` for the taxable accounts, with the pooled ACB in CAD.
     `entries` holds every tracked portfolio's entries (registered ones too, for superficial losses)."""
     entries = _order(entries)
-    pool_qty: dict[str, float] = defaultdict(float)
+    qty: dict[tuple[str, int], float] = defaultdict(float)    # (ticker, portfolio) -> shares
     pool_acb: dict[str, float] = defaultdict(float)
     pending: dict[str, float] = defaultdict(float)     # denied losses waiting for the shares bought back
     sales, dividends = [], defaultdict(lambda: {"amount": 0.0, "amountCad": 0.0, "payments": 0})
     years: set[int] = set()
     year_end: list[dict] | None = None
 
+    def pooled(ticker: str) -> float:
+        return sum(q for (tk, _), q in qty.items() if tk == ticker)
+
     def snapshot() -> list[dict]:
-        return [{"ticker": tk, "quantity": q, "acb": pool_acb[tk], "acbPerShare": pool_acb[tk] / q}
-                for tk, q in sorted(pool_qty.items()) if q > EPS]
+        out = []
+        for tk in sorted({tk for tk, _ in qty}):
+            q = pooled(tk)
+            if q > EPS:
+                out.append({"ticker": tk, "quantity": q, "acb": pool_acb[tk], "acbPerShare": pool_acb[tk] / q})
+        return out
 
     for e in entries:
         t = e.tx
@@ -93,28 +101,31 @@ def report(entries: list[Entry], year: int, to_cad: ToCad) -> dict:
         if not e.taxable:
             continue
         rate = to_cad(t.currency, t.day)
-        if t.kind == "buy":
-            pool_qty[t.ticker] += t.quantity
+        mine = (t.ticker, e.portfolio_id)
+        if t.kind == "split":
+            qty[mine] *= t.quantity
+        elif t.kind == "buy":
+            qty[mine] += t.quantity
             pool_acb[t.ticker] += (t.quantity * t.price + t.fee) * rate
             if pending[t.ticker]:
                 pool_acb[t.ticker] += pending.pop(t.ticker)
         elif t.kind == "sell":
-            held = pool_qty[t.ticker]
+            held = pooled(t.ticker)
             share = min(t.quantity / held, 1.0) if held > EPS else 1.0
             acb = pool_acb[t.ticker] * share
             proceeds, outlays = t.quantity * t.price * rate, t.fee * rate
             gain = proceeds - outlays - acb
-            pool_qty[t.ticker] = max(held - t.quantity, 0.0)
+            qty[mine] = max(qty[mine] - t.quantity, 0.0)
             pool_acb[t.ticker] -= acb
-            if pool_qty[t.ticker] <= EPS:
-                pool_qty[t.ticker], pool_acb[t.ticker] = 0.0, 0.0
+            if pooled(t.ticker) <= EPS:
+                pool_acb[t.ticker] = 0.0
             denied = kept = 0.0
             if gain < -0.005:
                 share_denied, taxable_share = superficial(entries, e)
                 denied = -gain * share_denied
                 kept = denied * taxable_share
                 if kept:
-                    if pool_qty[t.ticker] > EPS:
+                    if pooled(t.ticker) > EPS:
                         pool_acb[t.ticker] += kept
                     else:
                         pending[t.ticker] += kept

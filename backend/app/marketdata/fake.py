@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
-from .base import MarketDataError, validate_ticker
+from .base import ACTION_COLUMNS, MarketDataError, empty_actions, normalize_index, validate_ticker
 
 PERIOD_DAYS = {"1mo": 21, "3mo": 63, "6mo": 126, "1y": 252, "2y": 504, "3y": 756, "5y": 1260, "10y": 2520}
 
@@ -20,8 +20,10 @@ class FakeProvider:
     name = "fake"
     label = "Synthetic test data"
 
-    def __init__(self, frames: dict[str, pd.DataFrame] | None = None, end: str | None = None) -> None:
+    def __init__(self, frames: dict[str, pd.DataFrame] | None = None, end: str | None = None,
+                 actions: dict[str, pd.DataFrame] | None = None) -> None:
         self.frames = {k.upper(): v for k, v in (frames or {}).items()}
+        self.action_frames = {k.upper(): v for k, v in (actions or {}).items()}   # none unless given
         self.end = pd.Timestamp(end) if end else None
         self.down = False          # set True to simulate an outage
         self.calls: list[tuple] = []
@@ -71,6 +73,18 @@ class FakeProvider:
     def earnings_surprises(self, ticker: str) -> pd.Series:
         self._check(ticker)
         return pd.Series(dtype=float)
+
+    def actions(self, ticker: str) -> pd.DataFrame:
+        ticker = self._check(ticker)
+        self.calls.append(("actions", ticker))
+        frame = self.action_frames.get(ticker)
+        if frame is None or frame.empty:
+            return empty_actions()
+        frame = frame.copy()
+        for c in ACTION_COLUMNS:
+            if c not in frame:
+                frame[c] = 0.0
+        return normalize_index(frame[ACTION_COLUMNS].astype(float).fillna(0.0))
 
     def profile(self, ticker: str) -> dict:
         ticker = self._check(ticker)

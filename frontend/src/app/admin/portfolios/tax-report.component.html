@@ -161,7 +161,9 @@
       <li>Identical shares in all your taxable accounts form one pool, so the cost base is averaged across every portfolio marked taxable, not per portfolio. Registered accounts (TFSA, RRSP, FHSA, RESP) are left out.</li>
       <li>A buy adds its price times shares plus commission, in CAD at that day's rate. A sale takes out the average cost of the shares sold; its commission is a selling cost.</li>
       <li>A loss is a superficial loss, denied in proportion, when the same stock is bought in the 30 days before or after the sale, in any of your accounts, and still held 30 days after. The denied part is added to the cost of the shares bought back, or lost if they were bought in a registered account. Purchases by a spouse or a company you control count too, and aren't in these ledgers.</li>
-      <li>Not covered: currency gains on holding US cash, options, return of capital, stock splits, mergers and spin-offs (enter those as trades), and anything outside these ledgers.</li>
+      <li>Splits recorded in a ledger multiply its shares and keep their cost base, so the cost per share falls in proportion.</li>
+      <li>Dividends count as recorded. US dividends added from the suggestions are net of tax withheld: add the withholding back (it's a foreign tax credit) from your slips.</li>
+      <li>Not covered: currency gains on holding US cash, options, return of capital, mergers and spin-offs (enter those as trades), and anything outside these ledgers.</li>
       <li>Rates are Yahoo Finance's daily USD/CAD closes. The CRA also accepts the Bank of Canada's daily rate, which can differ slightly.</li>
       <li>{{ pct(r.inclusionRate, false, 0) }} of a net capital gain is taxable. Check the rules for the year with your accountant or the CRA.</li>
     </ul>

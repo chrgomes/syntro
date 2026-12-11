@@ -29,6 +29,8 @@
   @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
   @if (p.error) { <p class="err" role="alert">{{ p.error }}</p> }
 
+  <app-portfolio-actions [portfolioId]="p.id" [ledger]="ledgerKey()" (changed)="onActions($event)" />
+
   @if (p.summary; as s) {
     <section class="tiles" aria-label="Summary">
       <div class="tile main">
@@ -61,8 +63,8 @@
     <section class="block" aria-labelledby="hist-h">
       <h2 id="hist-h">Value over time</h2>
       <app-portfolio-chart [points]="p.history" [currency]="b" />
-      <p class="note">Past values use dividend-adjusted closes, so they read slightly low before each dividend; the latest value is exact.
-        If a stock has split since you bought it, enter the trade in post-split shares and price.</p>
+      <p class="note">Past values use dividend- and split-adjusted closes, so they read slightly low before each dividend; the latest value is exact.
+        Enter trades as they happened, and add each split since (suggested above) so the shares add up.</p>
     </section>
 
     <section class="block" aria-labelledby="hold-h">
@@ -224,6 +226,13 @@
               <input id="e-amt" name="amount" type="number" min="0" step="any" required [(ngModel)]="entry.amount" /></div>
             <div><label for="e-recv">Received ({{ other(entry.currency!) }})</label>
               <input id="e-recv" name="received" type="number" min="0" step="any" required [(ngModel)]="entry.quantity" /></div>
+          }
+          @case ('split') {
+            <div><label for="e-sticker">Stock</label>
+              <input id="e-sticker" name="sticker" maxlength="15" autocomplete="off" required list="held" [(ngModel)]="entry.ticker" /></div>
+            <div><label for="e-ratio">New shares per old share</label>
+              <input id="e-ratio" name="ratio" type="number" min="0" step="any" required placeholder="4 for 4-for-1" [(ngModel)]="entry.quantity" /></div>
+            @if (entry.quantity && entry.quantity > 0 && entry.quantity !== 1) { <p class="soft hint">A {{ splitLabel(entry.quantity) }} split</p> }
           }
           @default {
             <div><label for="e-ccy">Currency</label>

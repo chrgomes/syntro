@@ -172,3 +172,6 @@ class MarketDataService:
 
     def profile(self, ticker: str) -> dict:
         return self.provider.profile(ticker)
+
+    def actions(self, ticker: str) -> pd.DataFrame:
+        return self.provider.actions(ticker)

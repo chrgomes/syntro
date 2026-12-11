@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, throwError } from 'rxjs';
 
-import { ImportOptions, ImportPreview, ImportResult, NewEntry, NewOrder, NewPortfolio, OrderResult, PortfolioDetail, TaxReport, PortfolioListItem, PortfolioRisk, PositionSize, TradeResult } from './portfolio.models';
+import { ActionPick, CorporateActions, ImportOptions, ImportPreview, ImportResult, NewEntry, NewOrder, NewPortfolio, OrderResult, PortfolioDetail, TaxReport, PortfolioListItem, PortfolioRisk, PositionSize, TradeResult } from './portfolio.models';
 
 /** Admin portfolios API. The admin auth interceptor adds the Bearer token. */
 @Injectable({ providedIn: 'root' })
@@ -69,6 +69,23 @@ export class PortfolioApiService {
 
   taxCsv(year: number): Observable<Blob> {
     return this.wrap(this.http.get('/api/admin/tax-report/export.csv', { params: { year }, responseType: 'blob' }));
+  }
+
+  actions(id: number): Observable<CorporateActions> {
+    return this.wrap(this.http.get<CorporateActions>(`${this.base}/${id}/actions`));
+  }
+
+  applyActions(id: number, items: ActionPick[]): Observable<{ added: number; actions: CorporateActions; portfolio: PortfolioDetail }> {
+    return this.wrap(this.http.post<{ added: number; actions: CorporateActions; portfolio: PortfolioDetail }>(
+      `${this.base}/${id}/actions/apply`, { items }));
+  }
+
+  dismissActions(id: number, ids: string[]): Observable<{ dismissed: number; actions: CorporateActions }> {
+    return this.wrap(this.http.post<{ dismissed: number; actions: CorporateActions }>(`${this.base}/${id}/actions/dismiss`, { ids }));
+  }
+
+  restoreActions(id: number): Observable<{ restored: number; actions: CorporateActions }> {
+    return this.wrap(this.http.post<{ restored: number; actions: CorporateActions }>(`${this.base}/${id}/actions/restore`, {}));
   }
 
   private importForm(file: File, options: Partial<ImportOptions>): FormData {

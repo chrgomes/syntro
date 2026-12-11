@@ -3,7 +3,8 @@ import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 
-import { KIND_LABEL, money, pct, quantity } from './money';
+import { KIND_LABEL, money, pct, quantity, splitLabel } from './money';
+import { PortfolioActionsComponent, ledgerKey } from './portfolio-actions.component';
 import { PortfolioApiService } from './portfolio-api.service';
 import { PortfolioChartComponent } from './portfolio-chart.component';
 import { PortfolioImportComponent } from './portfolio-import.component';
@@ -15,7 +16,7 @@ const CAD_SUFFIXES = ['.TO', '.V', '.NE', '.CN'];
 /** One portfolio: value, gains, holdings, history and its ledger, with trading (paper) or entry (tracked). */
 @Component({
   selector: 'app-portfolio-detail',
-  imports: [FormsModule, NgTemplateOutlet, RouterLink, PortfolioChartComponent, PortfolioImportComponent, PortfolioRiskComponent],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, PortfolioActionsComponent, PortfolioChartComponent, PortfolioImportComponent, PortfolioRiskComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'chart-theme' },
   templateUrl: './portfolio-detail.component.html',
@@ -44,10 +45,12 @@ export class PortfolioDetailComponent implements OnInit {
   readonly paper = computed(() => this.p()?.kind === 'paper');
   readonly base = computed<Currency>(() => this.p()?.baseCurrency ?? 'CAD');
   readonly entryKinds = computed<EntryKind[]>(() =>
-    this.paper() ? ['deposit', 'withdraw'] : ['buy', 'sell', 'deposit', 'withdraw', 'dividend', 'exchange'],
+    this.paper() ? ['deposit', 'withdraw'] : ['buy', 'sell', 'deposit', 'withdraw', 'dividend', 'exchange', 'split'],
   );
   readonly heldTickers = computed(() => (this.p()?.holdings ?? []).map((h) => h.ticker));
   readonly negativeCash = computed(() => (this.p()?.cash ?? []).some((c) => c.amount < -0.005));
+  readonly ledgerKey = computed(() => { const p = this.p(); return p ? ledgerKey(p) : ''; });
+  readonly splitLabel = splitLabel;
   readonly realizedAndDividends = computed(() => {
     const s = this.p()?.summary;
     return s ? s.realized + s.dividends : 0;
@@ -246,6 +249,8 @@ export class PortfolioDetailComponent implements OnInit {
       Object.assign(body, { ticker: e.ticker?.trim().toUpperCase(), quantity: e.quantity, price: e.price, fee: e.fee || 0 });
     } else if (e.kind === 'exchange') {
       Object.assign(body, { currency: e.currency, amount: e.amount, quantity: e.quantity });
+    } else if (e.kind === 'split') {
+      Object.assign(body, { ticker: e.ticker?.trim().toUpperCase(), quantity: e.quantity });
     } else {
       Object.assign(body, { currency: e.currency, amount: e.amount });
       if (e.kind === 'dividend' && e.ticker?.trim()) body.ticker = e.ticker.trim().toUpperCase();
@@ -290,6 +295,11 @@ export class PortfolioDetailComponent implements OnInit {
     document.getElementById('ledger-h')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
+  onActions(r: { portfolio: PortfolioDetail; message: string }): void {
+    this.set(r.portfolio);
+    this.message.set(r.message);
+  }
+
   setTaxable(taxable: boolean): void {
     this.api.update(Number(this.id()), { taxable }).subscribe({
       next: (p) => {
@@ -319,12 +329,15 @@ export class PortfolioDetailComponent implements OnInit {
         return `${money(t.amount, t.currency)} to ${money(t.quantity, this.other(t.currency))}`;
       case 'dividend':
         return `${money(t.amount, t.currency)}${t.ticker ? ` from ${t.ticker}` : ''}`;
+      case 'split':
+        return `${t.ticker} ${splitLabel(t.quantity!)}`;
       default:
         return money(t.amount, t.currency);
     }
   }
 
   cashText(t: LedgerEntry): string {
+    if (t.kind === 'split') return '–';
     return (Object.entries(t.cash) as [Currency, number][]).map(([c, v]) => money(v, c, true)).join(' · ');
   }
 

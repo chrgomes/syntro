@@ -235,17 +235,19 @@ class Portfolio(Base):
     transactions: Mapped[list["PortfolioTransaction"]] = relationship(
         back_populates="portfolio", cascade="all, delete-orphan",
         order_by="(PortfolioTransaction.day, PortfolioTransaction.id)")
+    dismissed_actions: Mapped[list["DismissedAction"]] = relationship(cascade="all, delete-orphan")
 
 
 class PortfolioTransaction(Base):
     """
     One ledger entry. buy/sell: ticker, quantity, price (per share, in the listing's currency) and
-    fee. deposit/withdraw/dividend: amount. Every entry moves cash in its currency (CAD or USD).
+    fee. deposit/withdraw/dividend: amount. split: ticker, quantity (new shares per old share).
+    Every entry but a split moves cash in its currency (CAD or USD).
     """
     __tablename__ = "portfolio_transactions"
     id: Mapped[int] = mapped_column(primary_key=True)
     portfolio_id: Mapped[int] = mapped_column(ForeignKey("portfolios.id", ondelete="CASCADE"), index=True)
-    kind: Mapped[str] = mapped_column(String(8))                     # buy | sell | deposit | withdraw | dividend
+    kind: Mapped[str] = mapped_column(String(8))                     # buy | sell | deposit | withdraw | dividend | exchange | split
     day: Mapped[date] = mapped_column(Date)
     ticker: Mapped[str | None] = mapped_column(String(15), nullable=True)
     quantity: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -256,6 +258,18 @@ class PortfolioTransaction(Base):
     note: Mapped[str] = mapped_column(String(300), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     portfolio: Mapped[Portfolio] = relationship(back_populates="transactions")
+
+
+class DismissedAction(Base):
+    """A dividend or split from the market data that the admin chose not to add to a portfolio."""
+    __tablename__ = "dismissed_actions"
+    __table_args__ = (UniqueConstraint("portfolio_id", "ticker", "kind", "day", name="uq_dismissed_action"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    portfolio_id: Mapped[int] = mapped_column(ForeignKey("portfolios.id", ondelete="CASCADE"), index=True)
+    ticker: Mapped[str] = mapped_column(String(15))
+    kind: Mapped[str] = mapped_column(String(8))                     # dividend | split
+    day: Mapped[date] = mapped_column(Date)                          # ex-date
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
 class PaperOrder(Base):

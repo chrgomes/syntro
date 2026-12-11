@@ -1,6 +1,6 @@
 export type Currency = 'CAD' | 'USD';
 export type PortfolioKind = 'tracked' | 'paper';
-export type EntryKind = 'buy' | 'sell' | 'deposit' | 'withdraw' | 'dividend' | 'exchange';
+export type EntryKind = 'buy' | 'sell' | 'deposit' | 'withdraw' | 'dividend' | 'exchange' | 'split';
 
 /** Headline numbers, in the portfolio's base currency. */
 export interface PortfolioSummary {
@@ -328,4 +328,42 @@ export interface TaxReport {
   dividendTotals: { canadianCad: number; foreignCad: number };
   holdings: { ticker: string; quantity: number; acb: number; acbPerShare: number }[];
   portfolios: { id: number; name: string; taxable: boolean; entries: number }[];
+}
+
+/** A dividend or split found in the market data that the ledger doesn't have yet. */
+export interface CorporateAction {
+  /** "split:AAPL:2020-08-31" */
+  id: string;
+  kind: 'dividend' | 'split';
+  ticker: string;
+  /** Ex-date. */
+  day: string;
+  currency: Currency;
+  /** Shares held the day before. */
+  held: number;
+  /** Split: new shares per old share, "4-for-1", and shares after it. */
+  ratio?: number;
+  label?: string;
+  after?: number;
+  /** Dividend: cash per share as paid then, held times it, and the suggested % withheld. */
+  perShare?: number;
+  gross?: number;
+  withholding?: number;
+}
+
+export interface CorporateActions {
+  items: CorporateAction[];
+  /** Dividends per stock held back until a split awaiting a decision is added or dismissed. */
+  waiting: Record<string, number>;
+  failed: { ticker: string; error: string }[];
+  /** Suggestions dismissed for good (they can be brought back). */
+  dismissed: number;
+  source: string;
+}
+
+export interface ActionPick {
+  id: string;
+  /** Date recorded; the ex-date when left out. */
+  day?: string;
+  withholding?: number;
 }

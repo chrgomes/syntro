@@ -61,3 +61,4 @@
 @media (max-width: 600px) { .orders td > span { text-align: right; } }
 .tax-line { margin-top: 2px; }
 .linkish { background: none; border: 0; padding: 0; min-height: 0; font: inherit; color: var(--link); text-decoration: underline; cursor: pointer; margin-left: 4px; }
+.hint { align-self: end; margin: 0 0 10px; font-size: 13px; }
