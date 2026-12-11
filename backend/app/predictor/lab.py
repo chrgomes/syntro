@@ -11,6 +11,7 @@ re-running until a forecast looks right can't improve the record.
               skill = 1 - error / no-change error (above 0 beats it)
   range       share of real closes inside the 95% range (about 95% when ranges are honest)
   bias        average signed miss (above 0: forecasts ran high)
+  timeline    the running direction hit rate, forecast by forecast, with its interval
   calibration hit rate by stated confidence: a 60% call should be right about 60% of the time
   breakdowns  by stock, model version, headline model, walk-forward verdict and month
 """
@@ -125,6 +126,18 @@ def _groups(pairs: list[tuple[PredictionRun, dict]], key, label=None, order="cou
     return sorted(rows, key=lambda r: (-r["scored"], r["label"]))
 
 
+def _timeline(pairs: list[tuple[PredictionRun, dict]]) -> list[dict]:
+    """Running direction hit rate, forecast by forecast in date order, with its 95% interval."""
+    out, hits = [], 0
+    ordered = sorted(pairs, key=lambda p: (p[0].next_date, p[0].created_at, p[0].id))
+    for n, (run, s) in enumerate(ordered, start=1):
+        hits += s["directionHit"]
+        low, high = wilson(hits, n)
+        out.append({"date": run.next_date.isoformat(), "ticker": run.ticker or run.label, "hit": s["directionHit"],
+                    "n": n, "rate": hits / n, "low": low, "high": high})
+    return out
+
+
 VERDICT_LABEL = {"good": "Edge confirmed", "warn": "Weak edge", "bad": "No edge"}
 
 
@@ -148,6 +161,7 @@ def report(runs: list[PredictionRun], today: date | None = None) -> dict:
         "summary": summary,
         "assessment": assess(summary),
         "calibration": _calibration(scores),
+        "timeline": _timeline(pairs),
         "byTicker": _groups(pairs, lambda r: r.ticker or r.label),
         "byModelVersion": _groups(pairs, lambda r: r.model_version_id, lambda k: versions.get(k, str(k))),
         "byModel": _groups(pairs, lambda r: r.model),

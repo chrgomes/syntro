@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router';
 
 import { LabGroup, LabReport, ModelVersion } from '../models';
 import { PredictorApiService } from '../predictor-api.service';
+import { LabTimelineComponent } from './lab-timeline.component';
 
 type Breakdown = 'byTicker' | 'byModelVersion' | 'byModel' | 'byVerdict' | 'byMonth';
 
@@ -15,7 +16,7 @@ type Breakdown = 'byTicker' | 'byModelVersion' | 'byModel' | 'byVerdict' | 'byMo
  */
 @Component({
   selector: 'app-predictor-lab',
-  imports: [FormsModule, RouterLink, PercentPipe, DatePipe],
+  imports: [FormsModule, RouterLink, PercentPipe, DatePipe, LabTimelineComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './lab.component.html',
   styleUrl: './lab.component.css',

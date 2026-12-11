@@ -117,6 +117,14 @@
       and the model said it was {{ s.meanConfidence | percent: '1.0-0' }} sure of the direction.
     </p>
 
+    @if (r.timeline.length > 1) {
+      <section aria-labelledby="tl-h">
+        <h2 id="tl-h">Better than luck?</h2>
+        <p class="note">The share of direction calls that were right, running forecast by forecast. The shaded band is the margin of error: while it still covers the coin-flip line, the record can't be told apart from luck. It narrows as forecasts add up.</p>
+        <app-lab-timeline [points]="r.timeline" />
+      </section>
+    }
+
     <section aria-labelledby="cal-h">
       <h2 id="cal-h">Is its confidence honest?</h2>
       <p class="note">Each forecast says how sure it is of the direction. A well-calibrated model is right about as often as it says. One-day calls are rarely more than 60% sure.</p>

@@ -264,11 +264,23 @@ export interface CalibrationBin {
   hitHigh: number | null;
 }
 
+/** One scored forecast in date order, with the running direction hit rate up to it. */
+export interface LabTimelinePoint {
+  date: string;
+  ticker: string;
+  hit: boolean;
+  n: number;
+  rate: number;
+  low: number;
+  high: number;
+}
+
 export interface LabReport {
   counts: { runs: number; repeatsSkipped: number; scored: number; awaitingClose: number; upcoming: number; uploads: number };
   summary: LabSummary;
   assessment: LabAssessment;
   calibration: CalibrationBin[];
+  timeline: LabTimelinePoint[];
   byTicker: LabGroup[];
   byModelVersion: LabGroup[];
   byModel: LabGroup[];

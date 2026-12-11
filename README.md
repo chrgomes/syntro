@@ -216,6 +216,8 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   - how often the direction was right, against a coin flip and against always calling "up";
   - how often a forecast was closer than "no change", and the average miss against "no change" (skill);
   - how often the real close landed inside the 95% range;
+  - a chart of the running share of direction calls that were right, with its margin of error, against a
+    coin flip: while the band still covers 50%, the record can't be told apart from luck;
   - whether stated confidence matches how often the forecasts were right (calibration);
   - breakdowns by stock, model version, headline model, walk-forward verdict and month.
   Each rate shows its 95% margin of error, and the page gives no verdict until 20 forecasts are scored.
