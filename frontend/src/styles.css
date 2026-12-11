@@ -32,6 +32,7 @@ img{max-width:100%}
 :focus-visible{outline:3px solid var(--pink);outline-offset:2px}
 .empty{border:1px dashed var(--line);border-radius:14px;padding:34px;text-align:center;color:var(--soft)}
 .sample{display:inline-block;font-size:13px;color:var(--soft);border:1px dashed var(--line);border-radius:8px;padding:4px 10px;margin-bottom:18px}
+.tk{font-weight:700;color:var(--ink);text-decoration:none}.tk:hover{color:var(--link);text-decoration:underline}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* page header */

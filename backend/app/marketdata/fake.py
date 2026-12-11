@@ -71,3 +71,15 @@ class FakeProvider:
     def earnings_surprises(self, ticker: str) -> pd.Series:
         self._check(ticker)
         return pd.Series(dtype=float)
+
+    def profile(self, ticker: str) -> dict:
+        ticker = self._check(ticker)
+        self.calls.append(("profile", ticker))
+        cad = ticker.endswith((".TO", ".V", ".NE", ".CN"))
+        return {
+            "ticker": ticker, "name": f"{ticker} (synthetic)", "type": "equity", "sector": "Technology",
+            "industry": "Software", "exchange": "Toronto" if cad else "NasdaqGS", "country": "Canada" if cad else "United States",
+            "currency": "CAD" if cad else "USD", "website": None, "summary": "Synthetic test company.",
+            "employees": 1000.0, "marketCap": 5e10, "trailingPE": 25.0, "forwardPE": 20.0,
+            "dividendYield": 0.01, "beta": 1.1, "averageVolume": 2e6,
+        }

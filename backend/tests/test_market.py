@@ -31,7 +31,7 @@ def test_watchlist_lifecycle(client):
     assert r.status_code == 201, r.text
     item = r.json()
     assert item["ticker"] == "MSFT" and item["note"] == "Cloud margins"
-    assert item["saved"]["days"] == 252 and len(item["spark"]) == 63   # a year saved, three months shown
+    assert item["saved"]["days"] == 504 and len(item["spark"]) == 63   # two years saved, three months shown
     assert item["latestRun"] is None and item["trackRecord"] == {"scored": 0}
 
     assert client.post(BASE + "/watchlist", json={"ticker": "MSFT"}, headers=h).status_code == 409
@@ -64,8 +64,8 @@ def test_refresh_quotes_and_history(client, fake_market):
     client.post(BASE + "/watchlist", json={"ticker": "AAPL"}, headers=h)
     r = client.post(BASE + "/refresh", headers=h).json()
     assert sorted(r["refreshed"]) == ["AAPL", "IWM", "QQQ", "SPY"] and r["failed"] == []
-    assert ("history", "AAPL", "1mo") in fake_market.calls        # a year already saved: short refresh
-    assert ("history", "SPY", "1y") in fake_market.calls          # nothing saved yet: a full year
+    assert ("history", "AAPL", "1mo") in fake_market.calls        # two years already saved: short refresh
+    assert ("history", "SPY", "2y") in fake_market.calls          # nothing saved yet: two years
 
     q = client.get(BASE + "/quotes", params={"tickers": "AAPL,spy,BADX"}, headers=h).json()
     assert sorted(x["ticker"] for x in q["quotes"]) == ["AAPL", "SPY"]

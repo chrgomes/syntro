@@ -168,7 +168,7 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 **Market dashboard** (`/admin/market`, admin sign-in required):
 
 - A watchlist of the stocks you're watching and assessing, each with an optional note. Adding a ticker checks
-  it has prices and saves a year of them; removing it keeps its saved prices and forecasts.
+  it has prices and saves two years of them; removing it keeps its saved prices and forecasts.
 - Live quotes (refreshed every minute while the page is open), today's change, a three-month trend line, the
   latest forecast and how it did, and each stock's track record. Benchmarks across the top
   (`MARKET_BENCHMARKS`, default SPY, QQQ, IWM).
@@ -178,8 +178,28 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   model version is skipped. Running it after each close is the quickest way to build the Performance Lab's
   record. The batch's progress is kept in memory, so it assumes the API runs as one process (as it does
   locally); a restart forgets the progress but never the saved forecasts.
-- Opening a stock shows a one-year candlestick chart with the pending forecast's range, recent forecasts, and
-  a link to run a new one in the Predictor.
+- **Stock pages** (`/admin/market/stock/{ticker}`): select any ticker on the market pages, or type one in the
+  box at the top, to see it in full. The page shows:
+  - the live quote and returns over 1 day to 1 year;
+  - a one-year candlestick chart with the pending forecast's range;
+  - the 52-week range, risk numbers, and market value, P/E and dividend yield from Yahoo;
+  - the opportunity score, with each factor and the score's history;
+  - forecasts and their track record;
+  - your note, and which portfolios hold the stock;
+  - what the company does, and how its sector peers and sector funds have moved.
+
+  Watch or stop watching from there. A stock with too few saved prices gets two years fetched first.
+- **Market overview** (`/admin/market/overview`) shows five indexes (S&P 500, Nasdaq 100, Dow, Russell 2000,
+  S&P/TSX 60), the 11 sectors and about 55 large US and Canadian companies, plus the stocks on your watchlist.
+  - Sectors: each sector fund's return (the Select Sector SPDRs in the US, iShares S&P/TSX Capped funds in
+    Canada), and how many of the overview's stocks in that sector rose.
+  - Top gainers and losers, and stocks at or near a 52-week high or low.
+  - A sortable table of every stock.
+  - Everything can be shown for 1 day, 1 week, 1 or 3 months, year to date or 1 year, for the US, Canada or both.
+
+  The list is fixed in `app/research/universe.py`. Opening the page refreshes prices if the last refresh was
+  more than 15 minutes ago (about 75 tickers, a few seconds; the first time fetches two years each). The
+  numbers come from saved prices, with the same definitions as Performance and risk.
 - **Technical indicators** on that chart, each switched on or off (the choice is kept in the browser): 20-, 50-
   and 200-day moving averages and Bollinger bands (20, 2) on the price, with RSI (14) and MACD (12, 26, 9) in
   panes below. Under the chart, a plain-language reading of each for the latest close, including ATR (14) as a
@@ -193,7 +213,7 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   of saved prices: Sharpe, Sortino, beta against the first benchmark (SPY), and the share of up days, plus
   growth per year over saved history (up to 5 years, by calendar time). No risk-free rate. A stock needs about
   60 trading days of saved prices before these show, and a year for growth per year.
-- **Full report** (in a stock's detail panel) opens a QuantStats tearsheet in a new tab: five years against
+- **Full report** (on a stock's page) opens a QuantStats tearsheet in a new tab: five years against
   SPY, with drawdowns, monthly returns, rolling Sharpe and beta, and some 50 more statistics. It takes a few
   seconds to build. The page runs no scripts and loads nothing from outside. QuantStats works out CAGR from
   trading days, so its figure can differ a little from the dashboard's growth per year.

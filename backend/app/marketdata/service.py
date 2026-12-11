@@ -40,14 +40,17 @@ def _num(value) -> float | None:
 
 
 def refresh_period(saved: dict | None) -> str:
-    """Shortest period that reaches back past the last saved day, so refreshes leave no gaps."""
-    if not saved or saved["days"] < 200:
-        return "1y"
+    """
+    Shortest period that reaches back past the last saved day, so refreshes leave no gaps. With
+    little or nothing saved, two years: enough for a full 1-year return and the 200-day average.
+    """
+    if not saved or saved["days"] < 260:
+        return "2y"
     behind = (date.today() - saved["last"]).days
     for period, days in (("1mo", 25), ("3mo", 85), ("6mo", 175)):
         if behind <= days:
             return period
-    return "1y"
+    return "1y" if behind <= 350 else "2y"
 
 
 class MarketDataService:
@@ -166,3 +169,6 @@ class MarketDataService:
 
     def earnings_surprises(self, ticker: str) -> pd.Series:
         return self.provider.earnings_surprises(ticker)
+
+    def profile(self, ticker: str) -> dict:
+        return self.provider.profile(ticker)

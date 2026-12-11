@@ -1,0 +1,202 @@
+<div class="overview chart-theme">
+  <app-market-nav />
+  <div class="head">
+    <div>
+      <h1>Market overview</h1>
+      <p class="soft">How the indexes, sectors and {{ stocks().length }} large companies @if (region() === 'all') { in the US and Canada } @else if (region() === 'US') { in the US } @else { in Canada } have moved, with your watched stocks included. Research tool only, not investment advice.</p>
+    </div>
+    <div class="head-actions">
+      <span class="soft updated" aria-live="polite">
+        @if (refreshing()) { Fetching prices for {{ rows().length + (data()?.missing?.length ?? 0) }} tickers… }
+        @else if (data()?.asOf) { Closes to {{ data()!.asOf | date: 'MMM d, y' }} }
+      </span>
+      <button class="btn line sm" type="button" (click)="refresh()" [disabled]="refreshing()">Refresh</button>
+    </div>
+  </div>
+
+  @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
+
+  @if (loading()) {
+    <p class="note">Loading…</p>
+  } @else if (!rows().length) {
+    <div class="empty">
+      @if (refreshing()) { Fetching a year of prices for the overview. The first time takes about a minute; after that, refreshes are quick. }
+      @else { No saved prices for the overview yet. Use Refresh to fetch them. }
+    </div>
+  } @else {
+    <div class="controls">
+      <div class="seg" role="radiogroup" aria-label="Period">
+        @for (w of windows; track w.key) {
+          <button type="button" role="radio" [attr.aria-checked]="windowKey() === w.key" [class.on]="windowKey() === w.key"
+                  (click)="setWindow(w.key)">{{ w.label }}</button>
+        }
+      </div>
+      <div class="seg" role="radiogroup" aria-label="Region">
+        @for (r of [{ k: 'all', l: 'All' }, { k: 'US', l: 'US' }, { k: 'CA', l: 'Canada' }]; track r.k) {
+          <button type="button" role="radio" [attr.aria-checked]="region() === r.k" [class.on]="region() === r.k"
+                  (click)="region.set($any(r.k))">{{ r.l }}</button>
+        }
+      </div>
+    </div>
+
+    <section class="indexes" aria-label="Indexes">
+      @for (r of indexes(); track r.ticker) {
+        @let v = returnOf(r);
+        <a class="idx" [routerLink]="['../stock', r.ticker]">
+          <div class="idx-top">
+            <span><b>{{ r.name }}</b><span class="soft idx-tk">{{ r.ticker }}</span></span>
+            @if (v !== null) { <span class="chg" [class.up]="v >= 0" [class.down]="v < 0">{{ v >= 0 ? '▲' : '▼' }} {{ pct(v, false, 2) }}</span> }
+          </div>
+          <div class="idx-bottom">
+            <span class="price">{{ money(r.lastClose, r.currency) }}</span>
+            <app-sparkline [points]="sparkOf(r.ticker)" />
+          </div>
+        </a>
+      }
+    </section>
+
+    <section class="block" aria-labelledby="sec-h">
+      <div class="section-head">
+        <div>
+          <h2 id="sec-h">Sectors</h2>
+          <p class="note">Sector fund returns {{ windowInfo().long }}, best first. Breadth counts the overview's stocks in each sector that rose.</p>
+        </div>
+        @if (region() === 'all') {
+          <div class="legend" aria-hidden="true">
+            <span><i class="sw s-us"></i>US (Select Sector SPDR)</span>
+            <span><i class="sw s-ca"></i>Canada (iShares S&amp;P/TSX)</span>
+          </div>
+        }
+      </div>
+      <div class="sectors" role="table" aria-label="Sector returns">
+        <div class="srow shead" role="row">
+          <span role="columnheader">Sector</span>
+          <span role="columnheader" class="sr-only">Chart</span>
+          <span role="columnheader" class="num">Return</span>
+          <span role="columnheader" class="num">Breadth</span>
+        </div>
+        @for (l of sectorLines(); track l.key) {
+          <div class="srow" role="row">
+            <span role="cell" class="s-label">{{ l.label }}</span>
+            <span role="cell" class="s-bars" aria-hidden="true">
+              <span class="zero"></span>
+              @for (f of [l.us, l.ca]; track $index) {
+                @if (f) {
+                  @let b = bar(f.value);
+                  <span class="lane">
+                    @if (b) { <span class="b" [class.s-us]="$index === 0" [class.s-ca]="$index === 1" [style.left.%]="b.left" [style.width.%]="b.width"></span> }
+                  </span>
+                }
+              }
+            </span>
+            <span role="cell" class="num s-vals">
+              @for (f of [l.us, l.ca]; track $index) {
+                @if (f) {
+                  <a class="s-val" [routerLink]="['../stock', f.ticker]" [title]="f.ticker">
+                    @if (region() === 'all') { <span class="soft">{{ $index === 0 ? 'US' : 'CA' }}</span> }
+                    <span [class.up]="(f.value ?? 0) > 0" [class.down]="(f.value ?? 0) < 0">{{ pct(f.value, true) }}</span>
+                  </a>
+                }
+              }
+            </span>
+            <span role="cell" class="num soft">{{ l.total ? l.up + ' of ' + l.total : '–' }}</span>
+          </div>
+        }
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="mov-h">
+      <div class="section-head">
+        <div>
+          <h2 id="mov-h">Top movers</h2>
+          <p class="note">{{ breadth().up }} of {{ breadth().total }} stocks rose {{ windowInfo().long }}, {{ breadth().down }} fell.</p>
+        </div>
+      </div>
+      <div class="movers">
+        @for (side of [{ h: 'Gainers', rows: gainers() }, { h: 'Losers', rows: losers() }]; track side.h) {
+          <div>
+            <h3 class="sub-h">{{ side.h }}</h3>
+            <ul class="mlist">
+              @for (r of side.rows; track r.ticker) {
+                @let v = returnOf(r);
+                <li>
+                  <span class="m-name">
+                    <a class="tk" [routerLink]="['../stock', r.ticker]">{{ r.ticker }}</a>@if (r.watched) { <span class="pill w">Watched</span> }
+                    <span class="soft sub">{{ r.name ?? sectorLabel(r.sector) }}</span>
+                  </span>
+                  <app-sparkline [points]="sparkOf(r.ticker)" />
+                  <span class="num">
+                    {{ money(r.lastClose, r.currency) }}
+                    <span class="chg sub" [class.up]="(v ?? 0) >= 0" [class.down]="(v ?? 0) < 0">{{ (v ?? 0) >= 0 ? '▲' : '▼' }} {{ pct(v, false, 2) }}</span>
+                  </span>
+                </li>
+              } @empty {
+                <li class="soft">None {{ side.h === 'Gainers' ? 'rose' : 'fell' }} {{ windowInfo().long }}.</li>
+              }
+            </ul>
+          </div>
+        }
+      </div>
+      @if (nearHigh().length || nearLow().length) {
+        <dl class="extremes">
+          @if (nearHigh().length) {
+            <div><dt>At or near a 52-week high</dt><dd>@for (r of nearHigh(); track r.ticker) { <a class="tk" [routerLink]="['../stock', r.ticker]">{{ r.ticker }}</a> }</dd></div>
+          }
+          @if (nearLow().length) {
+            <div><dt>At or near a 52-week low</dt><dd>@for (r of nearLow(); track r.ticker) { <a class="tk" [routerLink]="['../stock', r.ticker]">{{ r.ticker }}</a> }</dd></div>
+          }
+        </dl>
+      }
+    </section>
+
+    <section class="block" aria-labelledby="all-h">
+      <div class="section-head">
+        <div>
+          <h2 id="all-h">Every stock</h2>
+          <p class="note">Select a column to sort. Prices are in each stock's own currency.</p>
+        </div>
+        <div>
+          <label for="ov-sector" class="sr-only">Sector</label>
+          <select id="ov-sector" [ngModel]="sectorFilter()" (ngModelChange)="sectorFilter.set($event)">
+            <option value="">All sectors</option>
+            @for (s of data()!.sectors; track s.key) { <option [value]="s.key">{{ s.label }}</option> }
+          </select>
+        </div>
+      </div>
+      <div class="scroll">
+        <table class="all">
+          <thead>
+            <tr>
+              <th [attr.aria-sort]="ariaSort('ticker')"><button type="button" class="sort" (click)="setSort('ticker')">Stock</button></th>
+              <th [attr.aria-sort]="ariaSort('sector')"><button type="button" class="sort" (click)="setSort('sector')">Sector</button></th>
+              <th class="num">Price</th>
+              @for (w of windows; track w.key) {
+                <th class="num" [attr.aria-sort]="ariaSort(w.key)"><button type="button" class="sort" (click)="setSort(w.key)">{{ w.label }}</button></th>
+              }
+              <th class="num" [attr.aria-sort]="ariaSort('fromHigh')"><button type="button" class="sort" (click)="setSort('fromHigh')" title="Last close against the 52-week high">From high</button></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of tableRows(); track r.ticker) {
+              <tr>
+                <td data-l="Stock"><a class="tk" [routerLink]="['../stock', r.ticker]">{{ r.ticker }}</a>@if (r.watched) { <span class="pill w">Watched</span> }<span class="soft sub">{{ r.name ?? '' }}</span></td>
+                <td data-l="Sector" class="soft">{{ sectorLabel(r.sector) || '–' }}</td>
+                <td data-l="Price" class="num">{{ money(r.lastClose, r.currency) }}</td>
+                @for (w of windows; track w.key) {
+                  @let v = r.returns[w.key];
+                  <td class="num" [attr.data-l]="w.label" [class.up]="(v ?? 0) > 0" [class.down]="(v ?? 0) < 0" [class.cur]="w.key === windowKey()">{{ pct(v, true) }}</td>
+                }
+                <td class="num" data-l="From high">{{ pct(r.fromHigh) }}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="10" class="soft">No stocks in this sector here.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (data()!.missing.length) {
+        <p class="note">No saved prices yet for {{ data()!.missing.join(', ') }}.</p>
+      }
+    </section>
+  }
+</div>

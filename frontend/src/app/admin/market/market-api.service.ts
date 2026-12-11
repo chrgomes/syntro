@@ -5,10 +5,13 @@ import { Observable, catchError, throwError } from 'rxjs';
 import {
   IndicatorHistory,
   MarketAnalytics,
+  MarketOverview,
   PriceHistory,
   QuotesResponse,
   RefreshResult,
   ScoresResponse,
+  StockDetail,
+  StockProfile,
   WatchlistItem,
   WatchlistResponse,
 } from './market.models';
@@ -66,6 +69,26 @@ export class MarketApiService {
 
   saveScoreWeights(weights: Record<string, number>): Observable<ScoresResponse> {
     return this.wrap(this.http.put<ScoresResponse>(`${this.base}/scores/weights`, { weights }));
+  }
+
+  /** Indexes, sectors and large US and Canadian stocks, from saved prices. */
+  overview(): Observable<MarketOverview> {
+    return this.wrap(this.http.get<MarketOverview>(`${this.base}/overview`));
+  }
+
+  /** Fetches recent prices for the overview (slow the first time), then returns it. */
+  refreshOverview(): Observable<MarketOverview> {
+    return this.wrap(this.http.post<MarketOverview>(`${this.base}/overview/refresh`, {}));
+  }
+
+  /** One stock in full: stats, risk, score, forecasts, peers. */
+  stock(ticker: string): Observable<StockDetail> {
+    return this.wrap(this.http.get<StockDetail>(`${this.base}/stock/${encodeURIComponent(ticker)}`));
+  }
+
+  /** What the company or fund is, from the data provider. */
+  profile(ticker: string): Observable<StockProfile> {
+    return this.wrap(this.http.get<StockProfile>(`${this.base}/stock/${encodeURIComponent(ticker)}/profile`));
   }
 
   /** The research export (zip of Parquet files), with the server's file name. */

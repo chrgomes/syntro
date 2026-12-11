@@ -1,0 +1,235 @@
+<div class="stock chart-theme">
+  <app-market-nav />
+
+  <header class="top">
+    <div class="ident">
+      <h1>{{ ticker() }}@if (title(); as t) { <span class="name">{{ t }}</span> }@if (data()?.watch) { <span class="pill w">Watched</span> }</h1>
+      <p class="meta soft">
+        @if (data()?.sector; as s) { <span>{{ s.label }}</span> } @else if (profile()?.sector) { <span>{{ profile()!.sector }}</span> }
+        @if (profile()?.industry) { <span>{{ profile()!.industry }}</span> }
+        @if (profile()?.exchange) { <span>{{ profile()!.exchange }}</span> }
+        @if (data()) { <span>{{ data()!.currency === 'CAD' ? 'Canadian dollars' : 'US dollars' }}</span> }
+      </p>
+    </div>
+    @if (price() !== null && data()) {
+      @let dc = dayChange();
+      <div class="quote" aria-live="polite">
+        <span class="price">{{ money(price(), data()!.currency) }}</span>
+        @if (dc !== null) { <span class="chg" [class.up]="dc >= 0" [class.down]="dc < 0">{{ dc >= 0 ? '▲' : '▼' }} {{ pct(dc, false, 2) }} today</span> }
+        <span class="soft asof">@if (quote(); as q) { Live, {{ q.asOf | date: 'HH:mm' }} } @else { Close {{ data()!.stats?.lastDay | date: 'MMM d' }} }</span>
+      </div>
+    }
+  </header>
+
+  <div class="actions">
+    @if (data(); as d) {
+      @if (d.watch) {
+        <button class="btn line sm" type="button" (click)="unwatch()" [disabled]="busy()">Stop watching</button>
+      } @else {
+        <button class="btn ink sm" type="button" (click)="watch()" [disabled]="busy()">Add to watchlist</button>
+      }
+    }
+    <a class="btn line sm" routerLink="/admin/predictor" [queryParams]="{ ticker: ticker() }">Run a forecast</a>
+    <button class="btn line sm" type="button" (click)="openReport()" [disabled]="reporting()"
+            [title]="'Full QuantStats report: five years of ' + ticker() + ' against ' + (data()?.betaBenchmark ?? 'the market') + ', in a new tab'">
+      {{ reporting() ? 'Building report…' : 'Full report' }}
+    </button>
+  </div>
+  @if (message()) { <p class="note" role="status">{{ message() }}</p> }
+  @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
+
+  @if (data(); as d) {
+    @if (d.fetchError) { <p class="err">Couldn't fetch fresh prices ({{ d.fetchError }}), so this page uses saved prices to {{ d.saved?.last | date: 'MMM d, y' }}.</p> }
+
+    @if (d.stats; as s) {
+      <dl class="returns" aria-label="Returns">
+        @for (c of returnCols; track c.key) {
+          @let v = s.returns[c.key];
+          <div><dt>{{ c.label }}</dt><dd [class.up]="(v ?? 0) > 0" [class.down]="(v ?? 0) < 0">{{ pct(v, true) }}</dd></div>
+        }
+      </dl>
+    }
+  }
+
+  <section class="panel chart-panel" aria-label="Price chart">
+    @if (ticker()) { <app-stock-chart [ticker]="ticker()" [forecast]="forecast()" /> }
+  </section>
+
+  @if (data(); as d) {
+    <div class="grid">
+      <section class="card" aria-labelledby="risk-h">
+        <h2 id="risk-h">Risk and range</h2>
+        @if (d.stats; as s) {
+          @if (rangePos() !== null) {
+            <div class="range" [attr.aria-label]="'52-week range ' + money(s.low52w, d.currency) + ' to ' + money(s.high52w, d.currency)">
+              <div class="range-lbl"><span>52-week low<br><b>{{ money(s.low52w, d.currency) }}</b></span><span class="r">52-week high<br><b>{{ money(s.high52w, d.currency) }}</b></span></div>
+              <div class="track"><span class="mark" [style.left.%]="rangePos()"></span></div>
+              <p class="note">Last close {{ money(s.lastClose, d.currency) }}, {{ pct(s.fromHigh) }} from the high.</p>
+            </div>
+          }
+          <dl class="facts">
+            <div><dt title="Annualized, from daily returns over the last 3 months">Volatility (3M)</dt><dd>{{ pct(s.volatility3m, false, 0) }}</dd></div>
+            <div><dt title="Worst fall from a peak within the last 52 weeks">Worst drop (1Y)</dt><dd>{{ pct(s.maxDrawdown1y) }}</dd></div>
+            @if (d.risk; as r) {
+              <div><dt title="Return per unit of swing over the last year, annualized">Sharpe (1Y)</dt><dd>{{ r.sharpe1y !== null ? r.sharpe1y.toFixed(2) : '–' }}</dd></div>
+              <div><dt title="Like Sharpe, but only down days count as risk">Sortino (1Y)</dt><dd>{{ r.sortino1y !== null ? r.sortino1y.toFixed(2) : '–' }}</dd></div>
+              @if (d.betaBenchmark) {
+                <div><dt [title]="'Typical move for a 1% move in ' + d.betaBenchmark + ', over the last year'">Beta vs {{ d.betaBenchmark }}</dt><dd>{{ r.beta1y !== null ? r.beta1y.toFixed(2) : '–' }}</dd></div>
+              }
+              <div><dt title="Share of up days among days that moved, over the last year">Up days (1Y)</dt><dd>{{ pct(r.winRate1y, false, 0) }}</dd></div>
+              <div><dt [title]="'Compound yearly growth' + (r.cagrSince ? ' since ' + r.cagrSince : '')">Growth / yr</dt><dd>{{ pct(r.cagr, true) }}</dd></div>
+            }
+            @if (profile(); as p) {
+              <div><dt>{{ p.type === 'etf' ? 'Fund assets' : 'Market value' }}</dt><dd>{{ compact(p.marketCap, p.currency) }}</dd></div>
+              @if (p.trailingPE !== null || p.forwardPE !== null) {
+                <div><dt title="Price over the past 12 months' earnings, and over the next 12 months' expected earnings">P/E (past / next)</dt><dd>{{ p.trailingPE !== null ? p.trailingPE.toFixed(1) : '–' }} / {{ p.forwardPE !== null ? p.forwardPE.toFixed(1) : '–' }}</dd></div>
+              }
+              <div><dt title="Dividends paid over the past 12 months, over the price">Dividend yield</dt><dd>{{ pct(p.dividendYield) }}</dd></div>
+            }
+          </dl>
+          <p class="note">From {{ d.saved?.days }} saved days of prices since {{ d.saved?.first | date: 'MMM y' }}@if (profile()) {; market value, P/E and yield from the data provider}.</p>
+        } @else {
+          <p class="note">Not enough saved prices yet.</p>
+        }
+      </section>
+
+      <section class="card" aria-labelledby="score-h">
+        <h2 id="score-h">Opportunity score</h2>
+        @let row = d.score.row;
+        @if (row.score !== null) {
+          <div class="score-top">
+            <span class="score-num">{{ row.score.toFixed(0) }}</span>
+            <span class="score-side">
+              <span class="band" [class]="'band b-' + row.band">{{ bandLabel[row.band!] }}</span>
+              <span class="meter" aria-hidden="true"><span class="fill" [style.width.%]="row.score"></span></span>
+            </span>
+            @if (scoreSpark().length > 1) {
+              <span class="score-trend" title="Daily score snapshots, saved when the Watchlist page is opened">
+                <app-sparkline [points]="scoreSpark()" /><span class="soft sub">{{ scoreSpark().length }} days</span>
+              </span>
+            }
+          </div>
+        } @else {
+          <p class="note">No score: it needs at least {{ d.score.minFactors }} factors with data.</p>
+        }
+        <ul class="factors">
+          @for (f of row.factors; track f.key) {
+            @let info = factorInfo(f.key);
+            <li [class.off]="!f.weight" [title]="info?.help ?? ''">
+              <span class="f-label">{{ info?.label }}</span>
+              <span class="f-val">{{ factorValue(f) }}</span>
+              <span class="f-bar" aria-hidden="true"><span class="fill" [style.width.%]="f.score ?? 0"></span></span>
+              <span class="f-score">{{ f.score !== null ? f.score.toFixed(0) : '–' }}</span>
+            </li>
+          }
+        </ul>
+        <p class="note">Each factor is scored 0–100; the score is their weighted average. @if (!d.score.forecastFactor.on) { The forecast factor carries no weight yet: {{ d.score.forecastFactor.reason }} } <a routerLink="/admin/market">Change the weights</a> on the Watchlist page. A research aid, not a buy or sell signal.</p>
+      </section>
+
+      <section class="card" aria-labelledby="fc-h">
+        <h2 id="fc-h">Forecasts</h2>
+        @if (d.latestRun; as r) {
+          <p class="latest">
+            Latest: <b>{{ money(r.forecast_price, d.currency) }}</b> for {{ r.next_date | date: 'MMM d' }}
+            <span class="soft">(range {{ money(r.forecast_low, d.currency) }} to {{ money(r.forecast_high, d.currency) }})</span>
+          </p>
+          <p>
+            <span class="pill" [class]="'pill v-' + r.verdict">{{ verdictLabel[r.verdict] }}</span>
+            @if (r.score; as sc) {
+              <span class="pill" [class.good]="sc.beatNaive" [class.bad]="!sc.beatNaive">{{ sc.beatNaive ? 'Beat naive' : 'Missed' }}</span>
+              <span class="soft"> closed at {{ money(r.actual_close, d.currency) }}</span>
+            } @else { <span class="soft"> awaiting the close</span> }
+          </p>
+        } @else {
+          <p class="note">No forecasts for {{ d.ticker }} yet.</p>
+        }
+        @if (d.trackRecord.scored) {
+          <p>Track record: <b>{{ pct(d.trackRecord.beatNaive ?? null, false, 0) }}</b> beat the naive forecast <span class="soft">over {{ d.trackRecord.scored }} scored</span></p>
+        }
+        @if (runs().length) {
+          <ul class="runs">
+            @for (r of runs(); track r.id) {
+              <li>
+                <a [routerLink]="'/admin/predictor'" [queryParams]="{ run: r.id }">#{{ r.id }}</a>
+                {{ money(r.forecast_price, d.currency) }} for {{ r.next_date | date: 'MMM d, y' }}
+                <span class="soft">· v{{ r.model_version.version }}</span>
+                @if (r.score; as sc) { · <span [class.up]="sc.beatNaive" [class.down]="!sc.beatNaive">{{ sc.beatNaive ? 'beat naive' : 'missed' }}</span> }
+                @if (r.archived_at) { <span class="pill">Archived</span> }
+              </li>
+            }
+          </ul>
+          <a routerLink="/admin/predictor/history" class="note">All forecasts in history</a>
+        }
+      </section>
+
+      <section class="card" aria-labelledby="mine-h">
+        <h2 id="mine-h">Yours</h2>
+        @if (d.watch) {
+          <label for="st-note">Why you're watching it</label>
+          <textarea id="st-note" rows="3" maxlength="300" [(ngModel)]="editNote" placeholder="e.g. Waiting for Q3 margins"></textarea>
+          <button class="btn line sm save" type="button" (click)="saveNote()">Save note</button>
+          <p class="note">On the watchlist since {{ d.watch.added_at | date: 'MMM d, y' }}.</p>
+        } @else {
+          <p class="note">Not on the watchlist. Add it to keep its prices refreshed, score it daily and forecast it with Forecast all.</p>
+        }
+        @if (d.portfolios.length) {
+          <p class="held">In portfolios:
+            @for (p of d.portfolios; track p.id) { <a [routerLink]="['/admin/portfolios', p.id]">{{ p.name }}</a>@if (p.kind === 'paper') { <span class="soft"> (paper)</span> } }
+          </p>
+        } @else {
+          <p class="note">In none of your portfolios.</p>
+        }
+      </section>
+    </div>
+
+    @if (profile(); as p) {
+      @if (p.summary) {
+        <section class="block" aria-labelledby="about-h">
+          <h2 id="about-h">About {{ p.name }}</h2>
+          <p class="summary">{{ p.summary }}</p>
+          <p class="note">
+            @if (p.country) { {{ p.country }} }
+            @if (p.employees) { · {{ compact(p.employees) }} employees }
+            @if (p.website) { · <a [href]="p.website" target="_blank" rel="noopener noreferrer">{{ host(p.website) }}</a> }
+            · From the data provider.
+          </p>
+        </section>
+      }
+    } @else if (profileError()) {
+      <p class="note">{{ profileError() }}</p>
+    }
+
+    @if (d.peers.length) {
+      <section class="block" aria-labelledby="peers-h">
+        <h2 id="peers-h">{{ d.sector?.label }} peers</h2>
+        <p class="note">The sector funds and the other {{ d.sector?.label?.toLowerCase() }} companies in the market overview.</p>
+        <div class="scroll">
+          <table class="stack peers">
+            <thead><tr><th>Stock</th>@for (c of peerCols; track c.key) { <th class="num">{{ c.label }}</th> }</tr></thead>
+            <tbody>
+              <tr class="self">
+                <td data-l="Stock"><b>{{ d.ticker }}</b><span class="soft sub">{{ title() ?? '' }}</span></td>
+                @for (c of peerCols; track c.key) {
+                  @let v = d.stats?.returns?.[c.key] ?? null;
+                  <td class="num" [attr.data-l]="c.label" [class.up]="(v ?? 0) > 0" [class.down]="(v ?? 0) < 0">{{ pct(v, true) }}</td>
+                }
+              </tr>
+              @for (p of d.peers; track p.ticker) {
+                <tr [class.fund]="p.fund">
+                  <td data-l="Stock"><a class="tk" [routerLink]="['/admin/market/stock', p.ticker]">{{ p.ticker }}</a><span class="soft sub">{{ p.name }}</span></td>
+                  @for (c of peerCols; track c.key) {
+                    @let v = p.returns?.[c.key] ?? null;
+                    <td class="num" [attr.data-l]="c.label" [class.up]="(v ?? 0) > 0" [class.down]="(v ?? 0) < 0">{{ pct(v, true) }}</td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="note">From saved prices: open the Overview to refresh them.</p>
+      </section>
+    }
+  } @else if (!error()) {
+    <p class="note">Loading {{ ticker() }}…</p>
+  }
+</div>

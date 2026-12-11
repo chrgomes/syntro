@@ -82,12 +82,13 @@ def test_returns_need_enough_history_and_ignore_gaps():
 
 def test_refresh_period_reaches_back_past_last_saved_day():
     today = date.today()
-    assert _refresh_period(None) == "1y"
-    assert _refresh_period({"days": 50, "last": today}) == "1y"
-    assert _refresh_period({"days": 250, "last": today - timedelta(days=3)}) == "1mo"
-    assert _refresh_period({"days": 250, "last": today - timedelta(days=60)}) == "3mo"
-    assert _refresh_period({"days": 250, "last": today - timedelta(days=120)}) == "6mo"
-    assert _refresh_period({"days": 250, "last": today - timedelta(days=400)}) == "1y"
+    assert _refresh_period(None) == "2y"
+    assert _refresh_period({"days": 50, "last": today}) == "2y"
+    assert _refresh_period({"days": 300, "last": today - timedelta(days=3)}) == "1mo"
+    assert _refresh_period({"days": 300, "last": today - timedelta(days=60)}) == "3mo"
+    assert _refresh_period({"days": 300, "last": today - timedelta(days=120)}) == "6mo"
+    assert _refresh_period({"days": 300, "last": today - timedelta(days=300)}) == "1y"
+    assert _refresh_period({"days": 300, "last": today - timedelta(days=400)}) == "2y"
 
 
 def test_analytics_endpoint(client):
