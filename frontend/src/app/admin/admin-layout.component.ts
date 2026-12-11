@@ -1,10 +1,11 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/auth';
+import { ThemeToggleComponent } from '../shared/theme-toggle.component';
 
 @Component({
   selector: 'app-admin-layout',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, ThemeToggleComponent],
   template: `
     <div class="admin">
       <aside aria-label="Admin">
@@ -16,6 +17,7 @@ import { AuthService } from '../core/auth';
         <a routerLink="market" routerLinkActive="active">Market</a>
         <a routerLink="predictor" routerLinkActive="active">Predictor</a>
         <span class="spacer"></span>
+        <span class="theme-row"><app-theme-toggle [showText]="true" /></span>
         <a routerLink="/" target="_blank" rel="noopener">View site</a>
         <a href="" (click)="$event.preventDefault(); auth.logout()">Sign out</a>
       </aside>

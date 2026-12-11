@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
+import { ThemeToggleComponent } from './theme-toggle.component';
 
 @Component({
   selector: 'app-header',
-  imports: [RouterLink, RouterLinkActive],
+  imports: [RouterLink, RouterLinkActive, ThemeToggleComponent],
   template: `
     <header class="nav">
       <div class="bar">
@@ -18,11 +19,12 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
                [routerLinkActiveOptions]="{ exact: l.path === '/' }" (click)="open.set(false)">{{ l.label }}</a>
           }
         </nav>
+        <app-theme-toggle />
       </div>
     </header>`,
   styles: [`
     .nav{position:sticky;top:0;z-index:10;background:var(--sea);color:#fff;border-bottom:1px solid #1d3f66}
-    .bar{display:flex;align-items:center;gap:24px;min-height:68px;padding-inline:max(5vw,16px);position:relative}
+    .bar{display:flex;align-items:center;gap:16px;min-height:68px;padding-inline:max(5vw,16px);position:relative}
     .logo{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-weight:700;font-size:20px;letter-spacing:.06em;margin-right:auto}
     .logo small{font-weight:400;letter-spacing:0;color:#9fb8d3;font-size:15px}
     .menu{display:flex;gap:4px;flex-wrap:wrap}

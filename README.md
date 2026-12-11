@@ -143,6 +143,10 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   Change a label in `pages/intelligence.component.ts` (and `home.component.ts`) only once verified.
 - The investment process diagram and risk controls are labelled conceptual / planned.
 - No performance figures, assets, returns, addresses or phone numbers are hard-coded.
+- **Light and dark mode** follow the system setting. A button in the site header (and at the bottom of the
+  admin menu) switches mode; the choice is kept in the browser. Switching to the mode the system already shows
+  goes back to following the system. `public/theme.js` applies a saved choice before the page paints (it is a
+  file, not an inline script, so the CSP's `script-src 'self'` allows it).
 
 **CMS** (admin area, stored in MySQL):
 
