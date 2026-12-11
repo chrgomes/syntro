@@ -13,6 +13,8 @@ numpy==2.2.1
 scikit-learn==1.6.0
 requests==2.32.3
 yfinance>=0.2.54   # unofficial Yahoo client: keep it updated, Yahoo changes often
+duckdb==2.0.1      # analytics and Parquet export (in-process, no server)
+quantstats==0.0.86 # risk numbers and full reports (pulls in matplotlib, seaborn, scipy)
 # tests
 pytest==8.3.4
 httpx==0.28.1

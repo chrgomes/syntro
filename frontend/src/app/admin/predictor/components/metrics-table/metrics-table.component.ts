@@ -36,7 +36,7 @@ import { ModelScore } from '../../models';
               @if (s.direction === null) {
                 <span class="muted">n/a</span>
               } @else {
-                <span [class.good-text]="(s.direction ?? 0) > 0.52">{{ s.direction | percent: '1.1-1' }}</span>
+                <span [class.good-text]="s.direction > 0.52">{{ s.direction | percent: '1.1-1' }}</span>
               }
             </td>
           </tr>

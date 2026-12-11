@@ -30,7 +30,7 @@
       <label class="field">
         <span class="field-label">Compare with</span>
         <select (change)="onSelect($event, 'market')" [disabled]="loading()">
-          @for (m of marketOptions; track m.value) {
+          @for (m of marketOptions(); track m.value) {
             <option [value]="m.value" [selected]="m.value === market()">{{ m.label }}</option>
           }
         </select>

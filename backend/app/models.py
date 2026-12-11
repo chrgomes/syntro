@@ -1,6 +1,7 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import (JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint,
+                        event, inspect)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -80,15 +81,42 @@ class Inquiry(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
 
 
+class ModelVersion(Base):
+    """
+    One version of a forecasting model (see app/predictor/adapter.py). Every saved forecast
+    points at the version that made it. `settings` and its `fingerprint` record what the
+    version was, so a change without a version bump is caught.
+    """
+    __tablename__ = "model_versions"
+    __table_args__ = (UniqueConstraint("name", "version", name="uq_model_versions_name_version"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(60))
+    version: Mapped[str] = mapped_column(String(20))
+    description: Mapped[str] = mapped_column(Text, default="")
+    settings: Mapped[dict] = mapped_column(JSON)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class PermanentRecordError(RuntimeError):
+    """Raised on an attempt to delete a saved forecast or change what it predicted."""
+
+
 class PredictionRun(Base):
     """
     One run of the admin Predictor (live ticker or uploaded CSV). Admin-only research data:
     never exposed by the public API. `result` holds the full payload the dashboard renders.
+
+    A permanent record: runs can't be deleted (archive them instead), and once saved only
+    the review fields, the archive flag and a one-time real close can change. See the guard
+    below; it applies to ORM changes, which is everything the app does.
     """
     __tablename__ = "prediction_runs"
     id: Mapped[int] = mapped_column(primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True)
+    model_version_id: Mapped[int] = mapped_column(
+        ForeignKey("model_versions.id", name="fk_prediction_runs_model_version_id"), index=True)
     source: Mapped[str] = mapped_column(String(10))                     # live | upload
     ticker: Mapped[str | None] = mapped_column(String(15), nullable=True, index=True)
     market: Mapped[str | None] = mapped_column(String(15), nullable=True)
@@ -96,7 +124,7 @@ class PredictionRun(Base):
     last_date: Mapped[date] = mapped_column(Date)
     next_date: Mapped[date] = mapped_column(Date, index=True)
     last_close: Mapped[float] = mapped_column(Float)
-    model: Mapped[str] = mapped_column(String(40))
+    model: Mapped[str] = mapped_column(String(40))                      # headline model within the version
     forecast_price: Mapped[float] = mapped_column(Float)
     forecast_low: Mapped[float] = mapped_column(Float)
     forecast_high: Mapped[float] = mapped_column(Float)
@@ -106,7 +134,60 @@ class PredictionRun(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     actual_close: Mapped[float | None] = mapped_column(Float, nullable=True)
     actual_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     result: Mapped[dict] = mapped_column(JSON)
+
+    model_version: Mapped[ModelVersion] = relationship(lazy="joined")
+
+
+RUN_EDITABLE_FIELDS = frozenset({"review_status", "notes", "actual_close", "actual_checked_at", "archived_at"})
+
+
+@event.listens_for(PredictionRun, "before_update")
+def _keep_forecast_fixed(_mapper, _conn, run: PredictionRun) -> None:
+    state = inspect(run)
+    changed = [a.key for a in state.mapper.column_attrs
+               if a.key not in RUN_EDITABLE_FIELDS and state.attrs[a.key].history.has_changes()]
+    if changed:
+        raise PermanentRecordError(f"Run #{run.id} is a permanent record; can't change {', '.join(changed)}.")
+    before = state.attrs.actual_close.history.deleted
+    if before and before[0] is not None:
+        raise PermanentRecordError(f"Run #{run.id} already has its real close; it can't be replaced.")
+
+
+@event.listens_for(PredictionRun, "before_delete")
+def _never_delete(_mapper, _conn, run: PredictionRun) -> None:
+    raise PermanentRecordError(f"Run #{run.id} is a permanent record; archive it instead of deleting it.")
+
+
+class PriceBar(Base):
+    """
+    One day of prices for one ticker, saved whenever a provider returns history, so price
+    data builds up over time and the app keeps working when the provider is down.
+    Prices are split- and dividend-adjusted; a later fetch overwrites a day with the
+    provider's latest adjusted values.
+    """
+    __tablename__ = "price_bars"
+    __table_args__ = (UniqueConstraint("ticker", "day", name="uq_price_bars_ticker_day"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ticker: Mapped[str] = mapped_column(String(15))
+    day: Mapped[date] = mapped_column(Date)
+    open: Mapped[float | None] = mapped_column(Float, nullable=True)
+    high: Mapped[float | None] = mapped_column(Float, nullable=True)
+    low: Mapped[float | None] = mapped_column(Float, nullable=True)
+    close: Mapped[float] = mapped_column(Float)
+    volume: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source: Mapped[str] = mapped_column(String(20))                     # provider name, e.g. yahoo
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class WatchlistItem(Base):
+    """A stock the admin is watching and assessing, shown on the market dashboard."""
+    __tablename__ = "watchlist_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ticker: Mapped[str] = mapped_column(String(15), unique=True)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    added_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
 class SiteSetting(Base):

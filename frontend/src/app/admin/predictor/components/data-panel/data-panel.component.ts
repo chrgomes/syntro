@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, input, output, signal, untracked } from '@angular/core';
 
 import { HistoryPeriod } from '../../models';
 
@@ -11,6 +11,13 @@ export interface LiveRequest {
   ticker: string;
   market: string | null;
   period: HistoryPeriod;
+}
+
+/** Values to show in the live form, e.g. from a market dashboard link or an opened saved run. */
+export interface LivePrefill {
+  ticker: string;
+  /** Market index ticker, or 'none'; leave out to keep the current choice. */
+  market?: string;
 }
 
 export interface MarketOption {
@@ -27,6 +34,8 @@ export interface MarketOption {
 })
 export class DataPanelComponent {
   readonly loading = input(false);
+  /** Pre-fills the live form (market dashboard links, opened saved runs). */
+  readonly prefill = input<LivePrefill | null>(null);
   readonly runDemo = output<void>();
   readonly runUpload = output<UploadRequest>();
   readonly runLive = output<LiveRequest>();
@@ -38,13 +47,33 @@ export class DataPanelComponent {
   readonly market = signal('SPY');
   readonly period = signal<HistoryPeriod>('5y');
   readonly suggestions = ['AAPL', 'MSFT', 'NVDA', 'SHOP.TO', 'RY.TO'];
-  readonly marketOptions: MarketOption[] = [
+  private readonly presetMarkets: MarketOption[] = [
     { value: 'SPY', label: 'S&P 500 (SPY)' },
     { value: 'QQQ', label: 'Nasdaq 100 (QQQ)' },
     { value: '^GSPTSE', label: 'TSX Composite (^GSPTSE)' },
     { value: 'none', label: 'No market index' },
   ];
-  readonly periods: HistoryPeriod[] = ['2y', '5y', '10y'];
+  /** The presets, plus the current market when it came from a saved run and isn't one of them. */
+  readonly marketOptions = computed<MarketOption[]>(() => {
+    const m = this.market();
+    return this.presetMarkets.some((o) => o.value === m)
+      ? this.presetMarkets
+      : [{ value: m, label: m }, ...this.presetMarkets];
+  });
+  readonly periods: HistoryPeriod[] = ['3y', '5y', '10y'];
+
+  constructor() {
+    effect(() => {
+      const p = this.prefill();
+      const t = p?.ticker.trim().toUpperCase();
+      if (!t) return;
+      untracked(() => {
+        this.mode.set('live');
+        this.ticker.set(t);
+        if (p?.market) this.market.set(p.market.trim().toUpperCase() === 'NONE' ? 'none' : p.market.trim().toUpperCase());
+      });
+    });
+  }
 
   // Upload mode
   readonly stockFile = signal<File | null>(null);

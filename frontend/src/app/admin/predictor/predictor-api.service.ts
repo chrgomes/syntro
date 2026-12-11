@@ -3,8 +3,10 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, throwError } from 'rxjs';
 
 import {
+  ArchiveFilter,
   CheckResult,
   HistoryPeriod,
+  ModelVersion,
   PredictionResult,
   Quote,
   ReviewStatus,
@@ -39,10 +41,19 @@ export class PredictorApiService {
     return this.wrap(this.http.get<Quote>(`${this.base}/quote/${encodeURIComponent(ticker)}`));
   }
 
-  runs(opts: { ticker?: string; reviewStatus?: string; page?: number }): Observable<RunList> {
-    let params = new HttpParams().set('page', opts.page ?? 1).set('page_size', 25);
+  runs(opts: {
+    ticker?: string;
+    reviewStatus?: string;
+    modelVersionId?: number;
+    archived?: ArchiveFilter;
+    page?: number;
+    pageSize?: number;
+  }): Observable<RunList> {
+    let params = new HttpParams().set('page', opts.page ?? 1).set('page_size', opts.pageSize ?? 25);
     if (opts.ticker) params = params.set('ticker', opts.ticker);
     if (opts.reviewStatus) params = params.set('review_status', opts.reviewStatus);
+    if (opts.modelVersionId) params = params.set('model_version_id', opts.modelVersionId);
+    if (opts.archived) params = params.set('archived', opts.archived);
     return this.wrap(this.http.get<RunList>(`${this.base}/runs`, { params }));
   }
 
@@ -50,12 +61,12 @@ export class PredictorApiService {
     return this.wrap(this.http.get<RunDetail>(`${this.base}/runs/${id}`));
   }
 
-  updateRun(id: number, body: { review_status?: ReviewStatus; notes?: string }): Observable<RunSummary> {
+  updateRun(id: number, body: { review_status?: ReviewStatus; notes?: string; archived?: boolean }): Observable<RunSummary> {
     return this.wrap(this.http.patch<RunSummary>(`${this.base}/runs/${id}`, body));
   }
 
-  deleteRun(id: number): Observable<void> {
-    return this.wrap(this.http.delete<void>(`${this.base}/runs/${id}`));
+  modelVersions(): Observable<ModelVersion[]> {
+    return this.wrap(this.http.get<ModelVersion[]>(`${this.base}/model-versions`));
   }
 
   checkActuals(): Observable<CheckResult> {

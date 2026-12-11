@@ -1,0 +1,126 @@
+import { PricePoint, Quote, RunScore, TrackRecord } from '../predictor/models';
+
+export interface SparkPoint {
+  date: string;
+  close: number;
+}
+
+/** Days of prices saved in the database for a ticker. */
+export interface SavedCoverage {
+  days: number;
+  first: string;
+  last: string;
+}
+
+/** The newest forecast for a watched stock (archived ones included). */
+export interface LatestRun {
+  id: number;
+  created_at: string;
+  last_date: string;
+  next_date: string;
+  last_close: number;
+  model: string;
+  forecast_price: number;
+  forecast_low: number;
+  forecast_high: number;
+  verdict: 'good' | 'warn' | 'bad';
+  actual_close: number | null;
+  archived: boolean;
+  model_version: { id: number; name: string; version: string };
+  score: RunScore | null;
+}
+
+export interface WatchlistItem {
+  id: number;
+  ticker: string;
+  note: string;
+  added_at: string;
+  saved: SavedCoverage | null;
+  /** About three months of saved closes. */
+  spark: SparkPoint[];
+  latestRun: LatestRun | null;
+  trackRecord: TrackRecord;
+}
+
+export interface Benchmark {
+  ticker: string;
+  spark: SparkPoint[];
+  saved: SavedCoverage | null;
+}
+
+export interface WatchlistResponse {
+  provider: { name: string; label: string };
+  benchmarks: Benchmark[];
+  items: WatchlistItem[];
+}
+
+export interface RefreshResult {
+  refreshed: string[];
+  newDays: number;
+  failed: { ticker: string; error: string }[];
+  at: string;
+}
+
+export interface QuotesResponse {
+  quotes: Quote[];
+  failed: { ticker: string; error: string }[];
+}
+
+export interface PriceHistory {
+  ticker: string;
+  period: string;
+  source: string;
+  /** True when the provider failed and saved prices were used instead. */
+  stale: boolean;
+  points: PricePoint[];
+}
+
+/** Stats from saved prices, computed by DuckDB on the backend. Fractions: 0.05 = 5%. */
+export interface TickerStats {
+  ticker: string;
+  benchmark: boolean;
+  lastDay: string;
+  lastClose: number;
+  savedDays: number;
+  returns: { '1w': number | null; '1m': number | null; '3m': number | null; ytd: number | null; '1y': number | null };
+  /** Annualized, from daily returns over the last 3 months. */
+  volatility3m: number | null;
+  high52w: number | null;
+  low52w: number | null;
+  /** Last close vs the 52-week high (0 or negative). */
+  fromHigh: number | null;
+  /** Worst fall from a running peak within the last 52 weeks. */
+  maxDrawdown1y: number | null;
+  /** Risk numbers from QuantStats; null when nothing is saved for the ticker. */
+  risk: RiskStats | null;
+}
+
+/** QuantStats numbers from saved daily prices, no risk-free rate. Null: too little history. */
+export interface RiskStats {
+  /** Return per unit of daily swing over the last year, annualized. */
+  sharpe1y: number | null;
+  /** Like Sharpe, but counts only the down days as risk. */
+  sortino1y: number | null;
+  /** Typical move for a 1% move in the benchmark, over the last year. */
+  beta1y: number | null;
+  /** Share of up days among days that moved, over the last year. */
+  winRate1y: number | null;
+  riskDays: number;
+  /** Compound yearly growth over saved history (up to 5 years), from cagrSince. */
+  cagr: number | null;
+  cagrSince: string | null;
+}
+
+export interface Correlation {
+  tickers: string[];
+  /** matrix[i][j]: correlation of daily returns, null when fewer than 30 shared days. */
+  matrix: (number | null)[][];
+  days: (number | null)[][];
+}
+
+export interface MarketAnalytics {
+  stats: TickerStats[];
+  correlation: Correlation;
+  /** What beta is measured against (the first benchmark), or null if none is set. */
+  betaBenchmark: string | null;
+}

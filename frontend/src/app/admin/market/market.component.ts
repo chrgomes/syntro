@@ -1,0 +1,337 @@
+import { CurrencyPipe, DatePipe, DecimalPipe, PercentPipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { Subscription, catchError, filter, of, switchMap, timer } from 'rxjs';
+
+import { CandleForecast, CandlestickChartComponent } from '../predictor/components/candlestick-chart/candlestick-chart.component';
+import { Quote, RunSummary } from '../predictor/models';
+import { PredictorApiService } from '../predictor/predictor-api.service';
+import { MarketApiService } from './market-api.service';
+import {
+  Benchmark,
+  MarketAnalytics,
+  PriceHistory,
+  SparkPoint,
+  TickerStats,
+  WatchlistItem,
+  WatchlistResponse,
+} from './market.models';
+import { SparklineComponent } from './sparkline.component';
+
+/** How often live quotes refresh while the page is open and visible. */
+const QUOTE_REFRESH_MS = 60_000;
+
+const BENCHMARK_NAMES: Record<string, string> = {
+  SPY: 'S&P 500',
+  QQQ: 'Nasdaq 100',
+  IWM: 'Russell 2000',
+  DIA: 'Dow Jones',
+  '^GSPTSE': 'TSX Composite',
+};
+
+export const VERDICT_LABEL: Record<'good' | 'warn' | 'bad', string> = {
+  good: 'Edge confirmed',
+  warn: 'Weak edge',
+  bad: 'No edge',
+};
+
+/**
+ * Admin market dashboard: the stocks being watched and assessed, with saved prices, live
+ * quotes, and the latest forecast and track record for each. Separate from the Predictor,
+ * which it links to for new forecasts.
+ */
+@Component({
+  selector: 'app-market',
+  imports: [FormsModule, RouterLink, CurrencyPipe, DatePipe, DecimalPipe, PercentPipe, SparklineComponent, CandlestickChartComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './market.component.html',
+  styleUrl: './market.component.css',
+})
+export class MarketComponent implements OnInit {
+  private readonly api = inject(MarketApiService);
+  private readonly predictor = inject(PredictorApiService);
+  private quoteSub?: Subscription;
+
+  readonly verdictLabel = VERDICT_LABEL;
+
+  readonly data = signal<WatchlistResponse | null>(null);
+  readonly quotes = signal<Record<string, Quote>>({});
+  readonly loading = signal(true);
+  readonly refreshing = signal(false);
+  readonly refreshedAt = signal<string | null>(null);
+  readonly error = signal('');
+  readonly message = signal('');
+
+  readonly newTicker = signal('');
+  readonly newNote = signal('');
+  readonly adding = signal(false);
+
+  readonly selectedId = signal<number | null>(null);
+  readonly chart = signal<PriceHistory | null>(null);
+  readonly chartError = signal('');
+  readonly recentRuns = signal<RunSummary[]>([]);
+  editNote = '';
+
+  readonly analytics = signal<MarketAnalytics | null>(null);
+  readonly analyticsError = signal('');
+  readonly exporting = signal(false);
+  readonly reporting = signal<string | null>(null);
+  readonly reportError = signal<{ ticker: string; message: string } | null>(null);
+  readonly returnColumns: { key: keyof TickerStats['returns']; label: string }[] = [
+    { key: '1w', label: '1W' },
+    { key: '1m', label: '1M' },
+    { key: '3m', label: '3M' },
+    { key: 'ytd', label: 'YTD' },
+    { key: '1y', label: '1Y' },
+  ];
+
+  readonly items = computed(() => this.data()?.items ?? []);
+  readonly benchmarks = computed(() => this.data()?.benchmarks ?? []);
+  readonly selected = computed(() => this.items().find((i) => i.id === this.selectedId()) ?? null);
+  readonly tickers = computed(() => [...this.benchmarks().map((b) => b.ticker), ...this.items().map((i) => i.ticker)]);
+
+  /** Forecast overlay on the chart, while the latest forecast is still waiting for its real close. */
+  readonly chartForecast = computed<CandleForecast | null>(() => {
+    const run = this.selected()?.latestRun;
+    if (!run || run.actual_close !== null) return null;
+    return {
+      label: `${run.model} forecast (95% range)`,
+      date: run.next_date,
+      value: run.forecast_price,
+      low: run.forecast_low,
+      high: run.forecast_high,
+      color: 'var(--accent)',
+    };
+  });
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.quoteSub?.unsubscribe());
+  }
+
+  ngOnInit(): void {
+    this.load(() => this.refresh());
+  }
+
+  benchmarkName(b: Benchmark): string {
+    return BENCHMARK_NAMES[b.ticker] ?? b.ticker;
+  }
+
+  quote(ticker: string): Quote | undefined {
+    return this.quotes()[ticker];
+  }
+
+  /** Today's change from the live quote, or from the last two saved closes. */
+  dayChange(ticker: string, spark: SparkPoint[]): number | null {
+    const q = this.quote(ticker);
+    if (q?.changePct !== null && q?.changePct !== undefined) return q.changePct;
+    return spark.length > 1 ? spark[spark.length - 1].close / spark[spark.length - 2].close - 1 : null;
+  }
+
+  lastPrice(ticker: string, spark: SparkPoint[]): number | null {
+    return this.quote(ticker)?.price ?? (spark.length ? spark[spark.length - 1].close : null);
+  }
+
+  currency(ticker: string): string {
+    return this.quote(ticker)?.currency ?? 'USD';
+  }
+
+  periodChange(spark: SparkPoint[]): number | null {
+    return spark.length > 1 ? spark[spark.length - 1].close / spark[0].close - 1 : null;
+  }
+
+  load(then?: () => void): void {
+    this.api.watchlist().subscribe({
+      next: (d) => {
+        this.data.set(d);
+        this.loading.set(false);
+        this.watchQuotes();
+        this.loadAnalytics();
+        then?.();
+      },
+      error: (e: Error) => {
+        this.error.set(e.message);
+        this.loading.set(false);
+      },
+    });
+  }
+
+  /** Fetches recent prices for every watched ticker, then reloads the saved data. */
+  refresh(): void {
+    this.refreshing.set(true);
+    this.api.refresh().subscribe({
+      next: (r) => {
+        this.refreshing.set(false);
+        this.refreshedAt.set(r.at + 'Z');
+        if (r.failed.length) {
+          this.error.set(`Couldn't refresh ${r.failed.map((f) => f.ticker).join(', ')}: ${r.failed[0].error}`);
+        }
+        this.load();
+      },
+      error: (e: Error) => {
+        this.refreshing.set(false);
+        this.error.set(e.message);
+      },
+    });
+  }
+
+  add(): void {
+    const ticker = this.newTicker().trim().toUpperCase();
+    if (!ticker || this.adding()) return;
+    this.adding.set(true);
+    this.error.set('');
+    this.api.add(ticker, this.newNote().trim()).subscribe({
+      next: (item) => {
+        this.adding.set(false);
+        this.newTicker.set('');
+        this.newNote.set('');
+        this.message.set(`${item.ticker} added, with ${item.saved?.days ?? 0} days of prices saved.`);
+        this.data.update((d) => (d ? { ...d, items: [...d.items, item] } : d));
+        this.watchQuotes();
+        this.loadAnalytics();
+      },
+      error: (e: Error) => {
+        this.adding.set(false);
+        this.error.set(e.message);
+      },
+    });
+  }
+
+  remove(item: WatchlistItem): void {
+    if (!confirm(`Stop watching ${item.ticker}? Its saved prices and forecasts are kept.`)) return;
+    this.api.remove(item.id).subscribe({
+      next: () => {
+        if (this.selectedId() === item.id) this.selectedId.set(null);
+        this.data.update((d) => (d ? { ...d, items: d.items.filter((i) => i.id !== item.id) } : d));
+        this.message.set(`${item.ticker} removed from the watchlist.`);
+        this.loadAnalytics();
+      },
+      error: (e: Error) => this.error.set(e.message),
+    });
+  }
+
+  select(item: WatchlistItem): void {
+    if (this.selectedId() === item.id) {
+      this.selectedId.set(null);
+      return;
+    }
+    this.selectedId.set(item.id);
+    this.editNote = item.note;
+    this.chart.set(null);
+    this.chartError.set('');
+    this.recentRuns.set([]);
+    this.api.history(item.ticker, '1y').subscribe({
+      next: (h) => this.chart.set(h),
+      error: (e: Error) => this.chartError.set(e.message),
+    });
+    this.predictor.runs({ ticker: item.ticker, archived: 'all', pageSize: 5 }).subscribe({
+      next: (r) => this.recentRuns.set(r.items),
+      error: () => this.recentRuns.set([]),
+    });
+  }
+
+  saveNote(item: WatchlistItem): void {
+    this.api.updateNote(item.id, this.editNote).subscribe({
+      next: (updated) => {
+        this.data.update((d) => (d ? { ...d, items: d.items.map((i) => (i.id === updated.id ? updated : i)) } : d));
+        this.message.set(`Note for ${updated.ticker} saved.`);
+      },
+      error: (e: Error) => this.error.set(e.message),
+    });
+  }
+
+  loadAnalytics(): void {
+    this.api.analytics().subscribe({
+      next: (a) => {
+        this.analytics.set(a);
+        this.analyticsError.set('');
+      },
+      error: (e: Error) => this.analyticsError.set(e.message),
+    });
+  }
+
+  /** Background for a correlation cell: stronger colour for stronger links, red when negative. */
+  corrStyle(value: number | null): string {
+    if (value === null) return '';
+    const pct = Math.round(Math.min(1, Math.abs(value)) * 60);
+    const colour = value >= 0 ? 'var(--accent)' : 'var(--negative)';
+    return `background: color-mix(in srgb, ${colour} ${pct}%, transparent)`;
+  }
+
+  corrTitle(a: string, b: string, value: number | null, days: number | null): string {
+    if (a === b) return a;
+    if (value === null) return `${a} and ${b}: fewer than 30 shared trading days`;
+    return `${a} and ${b}: ${value.toFixed(2)} over ${days} shared trading days`;
+  }
+
+  /**
+   * Opens the full QuantStats report in a new tab. The tab is opened right away (later, a popup
+   * blocker would stop it), then shown the report once it's built, which takes a few seconds.
+   */
+  openReport(ticker: string): void {
+    const tab = window.open('', '_blank');
+    if (tab) {
+      tab.document.title = `${ticker} report`;
+      tab.document.body.style.font = '15px system-ui, sans-serif';
+      tab.document.body.textContent = `Building the ${ticker} report…`;
+    }
+    this.reporting.set(ticker);
+    this.reportError.set(null);
+    this.api.report(ticker).subscribe({
+      next: (html) => {
+        this.reporting.set(null);
+        const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+        if (tab && !tab.closed) tab.location.href = url;
+        else window.open(url, '_blank');
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      },
+      error: (e: Error) => {
+        this.reporting.set(null);
+        tab?.close();
+        this.reportError.set({ ticker, message: e.message });
+      },
+    });
+  }
+
+  /** Downloads the zip of Parquet files (the auth header rules out a plain link). */
+  exportResearch(): void {
+    this.exporting.set(true);
+    this.api.exportResearch().subscribe({
+      next: (res) => {
+        this.exporting.set(false);
+        const match = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '');
+        const url = URL.createObjectURL(res.body as Blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = match?.[1] ?? 'syntro-research.zip';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        this.message.set('Research data exported.');
+      },
+      error: (e: Error) => {
+        this.exporting.set(false);
+        this.error.set(e.message);
+      },
+    });
+  }
+
+  /** Polls quotes for the benchmarks and watchlist; skips while the tab is hidden. */
+  private watchQuotes(): void {
+    this.quoteSub?.unsubscribe();
+    const tickers = this.tickers();
+    if (!tickers.length) return;
+    this.quoteSub = timer(0, QUOTE_REFRESH_MS)
+      .pipe(
+        filter(() => typeof document === 'undefined' || !document.hidden),
+        switchMap(() => this.api.quotes(tickers).pipe(catchError(() => of(null)))),
+      )
+      .subscribe((r) => {
+        if (!r) return;
+        this.quotes.update((prev) => {
+          const next = { ...prev };
+          for (const q of r.quotes) next[q.ticker] = q;
+          return next;
+        });
+      });
+  }
+}

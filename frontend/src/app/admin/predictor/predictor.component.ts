@@ -26,7 +26,7 @@ import {
   LineChartComponent,
 } from './components/line-chart/line-chart.component';
 import { MetricsTableComponent } from './components/metrics-table/metrics-table.component';
-import { DataPanelComponent, LiveRequest, UploadRequest } from './components/data-panel/data-panel.component';
+import { DataPanelComponent, LivePrefill, LiveRequest, UploadRequest } from './components/data-panel/data-panel.component';
 import { PredictionResult, Quote, RunDetail } from './models';
 import { PredictorApiService } from './predictor-api.service';
 
@@ -70,6 +70,8 @@ export class PredictorComponent {
   private readonly api = inject(PredictorApiService);
   /** `?run=12` opens a saved run (bound by withComponentInputBinding). */
   readonly run = input<string>();
+  /** `?ticker=MSFT` pre-fills the live ticker (links from the market dashboard). */
+  readonly ticker = input<string>();
   private quoteSub?: Subscription;
 
   readonly result = signal<PredictionResult | null>(null);
@@ -78,9 +80,15 @@ export class PredictorComponent {
   readonly showAllFeatures = signal(false);
   readonly quote = signal<Quote | null>(null);
   readonly chartMode = signal<'candles' | 'line'>('candles');
+  /** What the data panel shows: the ?ticker= link, then the ticker of whichever live result is open. */
+  readonly prefill = signal<LivePrefill | null>(null);
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.quoteSub?.unsubscribe());
+    effect(() => {
+      const t = this.ticker();
+      if (t) untracked(() => this.prefill.set({ ticker: t }));
+    });
     effect(() => {
       const id = Number(this.run());
       if (id > 0) untracked(() => this.openRun(id));
@@ -91,8 +99,11 @@ export class PredictorComponent {
     const r = this.result();
     if (!r) return '';
     const saved = r.runId ? ` · saved as run #${r.runId}` : '';
-    if (r.source === 'live') return `${r.ticker}${r.market ? ' vs ' + r.market : ''} · live data${saved}`;
-    return r.source === 'demo' ? 'Demo data (synthetic, with a planted signal) · not saved' : `Uploaded data${saved}`;
+    const model = r.modelVersion ? ` · model ${r.modelVersion.name} v${r.modelVersion.version}` : '';
+    if (r.source === 'live') return `${r.ticker}${r.market ? ' vs ' + r.market : ''} · live data${saved}${model}`;
+    return r.source === 'demo'
+      ? `Demo data (synthetic, with a planted signal) · not saved${model}`
+      : `Uploaded data${saved}${model}`;
   });
 
   /** Best non-baseline model by walk-forward error. */
@@ -204,6 +215,7 @@ export class PredictorComponent {
       next: (res) => {
         this.result.set(res);
         this.loading.set(false);
+        if (res.source === 'live' && res.ticker) this.prefill.set({ ticker: res.ticker, market: res.market ?? 'none' });
         this.watchQuote(res.source === 'live' ? res.ticker ?? null : null);
       },
       error: (err: Error) => {

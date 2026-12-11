@@ -13,16 +13,18 @@ syntro-app/
 │   │   ├── mailer.py       new-inquiry email notifications (SMTP)
 │   │   ├── security.py     password hashing, JWT admin sessions
 │   │   ├── seed.py         categories, settings keys, first admin, optional sample articles
-│   │   ├── predictor/      admin Predictor: engine, market data, run scoring
-│   │   └── routers/        public.py, contact.py, admin.py, predictor.py
-│   ├── migrations/     Alembic migrations (0001 = baseline schema)
+│   │   ├── marketdata/     market data adapter: Yahoo provider, saved daily prices
+│   │   ├── predictor/      admin Predictor: engine, model input, run scoring
+│   │   ├── research/       DuckDB analytics, Parquet export, QuantStats risk and reports
+│   │   └── routers/        public.py, contact.py, admin.py, predictor.py, market.py
+│   ├── migrations/     Alembic migrations (0001 = baseline schema, then one file per change)
 │   ├── .env.example    local settings (copy to backend/.env)
 │   └── tests/          API, predictor and migration tests
 ├── frontend/           Angular 19 (standalone components, signals)
 │   ├── public/brand/   logo marks (white, black) and icons
 │   └── src/app/
 │       ├── pages/          the 7 public pages + article detail + 404
-│       ├── admin/          sign-in, inquiries, articles, leadership, site settings, predictor/
+│       ├── admin/          sign-in, inquiries, articles, leadership, site settings, market/, predictor/
 │       ├── shared/         header, footer, animated hero, article cards
 │       └── core/           API services, auth, SEO
 ├── docker-compose.yml  optional: MySQL + API + web (nginx)
@@ -158,10 +160,38 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 - Admin inquiry management: filter by status, search, detail view, status workflow
   (New, In review, Replied, Closed, Spam), internal notes, delete, CSV export.
 
+**Market dashboard** (`/admin/market`, admin sign-in required):
+
+- A watchlist of the stocks you're watching and assessing, each with an optional note. Adding a ticker checks
+  it has prices and saves a year of them; removing it keeps its saved prices and forecasts.
+- Live quotes (refreshed every minute while the page is open), today's change, a three-month trend line, the
+  latest forecast and how it did, and each stock's track record. Benchmarks across the top
+  (`MARKET_BENCHMARKS`, default SPY, QQQ, IWM).
+- Opening a stock shows a one-year candlestick chart with the pending forecast's range, recent forecasts, and
+  a link to run a new one in the Predictor. Prices refresh on page load; if Yahoo is down, saved prices are used.
+- **Performance and risk**, computed with [DuckDB](https://duckdb.org) from saved prices: returns over 1 week,
+  1, 3 and 12 months and year to date, volatility, distance from the 52-week high, the worst drop of the past
+  year, and a correlation grid showing which stocks move together. DuckDB runs inside the API (no server to
+  install); MySQL stays the system of record.
+- **Risk numbers** from [QuantStats](https://github.com/ranaroussi/quantstats) (Apache-2.0), over the past year
+  of saved prices: Sharpe, Sortino, beta against the first benchmark (SPY), and the share of up days, plus
+  growth per year over saved history (up to 5 years, by calendar time). No risk-free rate. A stock needs about
+  60 trading days of saved prices before these show, and a year for growth per year.
+- **Full report** (in a stock's detail panel) opens a QuantStats tearsheet in a new tab: five years against
+  SPY, with drawdowns, monthly returns, rolling Sharpe and beta, and some 50 more statistics. It takes a few
+  seconds to build. The page runs no scripts and loads nothing from outside. QuantStats works out CAGR from
+  trading days, so its figure can differ a little from the dashboard's growth per year.
+- **Export research data** downloads saved prices, forecasts, model versions and the watchlist as Parquet files,
+  readable by DuckDB, pandas, Excel Power Query and most data tools. From the command line:
+  `python -m app.research.export --out <folder>`. It's a research copy, not a database backup (see Backups).
+
 **Admin Predictor** (`/admin/predictor`, admin sign-in required, never shown on the public site):
 
 - Next-day price forecasts for any ticker, using live daily data from Yahoo Finance (no key) and optional
   news sentiment from Alpha Vantage (`ALPHAVANTAGE_API_KEY`). CSV upload works too.
+- Market data goes through one adapter (`app/marketdata/`). Every daily price it fetches is saved in
+  `price_bars`, so history builds up and forecasts and real-close checks still work from saved prices when
+  Yahoo is down (the sources line says so). `MARKET_DATA_PROVIDER=fake` gives synthetic prices for offline work.
 - Every forecast is tested against a "no change" baseline with walk-forward validation, a factor test and an
   untouched holdout, so the page says plainly when there is no edge.
 - Candlestick chart with volume and detected patterns (engulfing, morning/evening star, hammer, shooting star,
@@ -169,6 +199,13 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 - **Forecast history** (`/admin/predictor/history`): live and uploaded runs are saved in the `prediction_runs`
   table. "Check real closes" fills in the actual price once the forecast day has passed and scores each run
   (beat naive, direction, inside the 95% range), with a running track record, review status and notes.
+- **History is permanent.** Runs can't be deleted, and what a run forecast can't be changed after it is saved;
+  only review status, notes, the one-time real close and the archive flag can. Archiving hides a run from the
+  default list but keeps it in the track record, so hiding a miss can't improve the numbers.
+- **Model versions.** Each run records the model version that made it (`model_versions`), and the history
+  page filters and scores by version. To change the model, edit it and bump `version` in
+  `app/predictor/adapter.py`: if its settings change without a bump, saving a run fails with a message
+  saying so. Code changes the settings don't capture (a new feature, say) need a bump too.
 - It's a research tool, not investment advice, and it places no trades. `yfinance` is an unofficial Yahoo
   client: keep it updated (`pip install -U yfinance`) and don't rely on it for production trading.
 
@@ -201,5 +238,12 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET | `/api/admin/predictor/live/{ticker}?market=&period=` | Live forecast (saved as a run) |
 | POST | `/api/admin/predictor/upload` | Forecast from uploaded CSVs (saved) |
 | GET | `/api/admin/predictor/demo`, `/quote/{ticker}`, `/status` | Demo, live quote, enabled sources |
-| GET/PATCH/DELETE | `/api/admin/predictor/runs[/{id}]` | Forecast history, review, notes |
+| GET/PATCH | `/api/admin/predictor/runs[/{id}]?archived=&model_version_id=` | Forecast history, review, notes, archive |
+| GET | `/api/admin/predictor/model-versions` | Model versions with their track records |
 | POST | `/api/admin/predictor/runs/check` | Score due runs against real closes |
+| GET/POST/PATCH/DELETE | `/api/admin/market/watchlist[/{id}]` | Market dashboard watchlist |
+| POST | `/api/admin/market/refresh` | Fetch and save recent prices for the watchlist and benchmarks |
+| GET | `/api/admin/market/quotes?tickers=`, `/history/{ticker}?period=` | Live quotes, chart prices |
+| GET | `/api/admin/market/analytics` | Returns, volatility, drawdowns, correlations (DuckDB); Sharpe, Sortino, beta, win rate, CAGR (QuantStats) |
+| GET | `/api/admin/market/export.zip` | Research data as Parquet files (DuckDB) |
+| GET | `/api/admin/market/report/{ticker}` | Full QuantStats report vs SPY (HTML) |
