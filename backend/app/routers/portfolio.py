@@ -12,13 +12,15 @@ prices), each valued in CAD or USD. Admin sign-in required.
   POST   /api/admin/portfolios/{id}/trade              buy or sell at the live price (paper; converts
                                                        currency first when the stock's is short)
   POST   /api/admin/portfolios/{id}/refresh            fetch recent prices for its stocks and USD/CAD
+  GET    /api/admin/portfolios/{id}/risk               VaR, risk contributions, stress tests and shocks
+  GET    /api/admin/portfolios/{id}/size?ticker=...    position size for a buy, from a stop and a risk budget
 """
 from __future__ import annotations
 
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -198,3 +200,26 @@ def refresh(pid: int, db: Session = Depends(get_db)):
     md = market_data(db)
     result = md.refresh(tickers)
     return {**result, "at": now().isoformat(timespec="seconds"), "portfolio": service.detail(db, md, p)}
+
+
+@router.get("/{pid}/risk")
+def portfolio_risk(pid: int, db: Session = Depends(get_db)):
+    """VaR, where the risk comes from, stress tests and shocks (fetches ten years once, for the stress tests)."""
+    p = _get(db, pid)
+    try:
+        return service.risk(db, market_data(db), p)
+    except LedgerError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("/{pid}/size")
+def position_size(pid: int, ticker: str = Query(..., max_length=15),
+                  risk_pct: float = Query(1.0, gt=0, le=10), max_pct: float = Query(20.0, gt=0, le=100),
+                  atr_mult: float = Query(2.0, ge=0.5, le=10), entry: float | None = Query(None, gt=0),
+                  stop: float | None = Query(None, gt=0), db: Session = Depends(get_db)):
+    p = _get(db, pid)
+    try:
+        return service.size(db, market_data(db), p, ticker, risk_pct=risk_pct, max_pct=max_pct, atr_mult=atr_mult,
+                            entry=entry, stop=stop)
+    except LedgerError as exc:
+        raise HTTPException(422, str(exc)) from exc

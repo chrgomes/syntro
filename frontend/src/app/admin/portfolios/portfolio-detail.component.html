@@ -107,6 +107,11 @@
     </section>
   }
 
+  @if (!p.error) {
+    <app-portfolio-risk [portfolioId]="p.id" [base]="p.baseCurrency" [paper]="paper()" [stamp]="p.transactions.length"
+                        (useSize)="useSize($event)" />
+  }
+
   <section class="panel forms">
     @if (paper()) {
       <h2>Trade</h2>

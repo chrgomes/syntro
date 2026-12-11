@@ -1,0 +1,160 @@
+<section class="block risk" aria-labelledby="risk-h">
+  <div class="sec-head">
+    <div>
+      <h2 id="risk-h">Risk</h2>
+      <p class="note">For what you hold now, as if you'd held it all along. Cash doesn't move, except foreign cash with its currency.</p>
+    </div>
+    <button class="btn line sm" type="button" (click)="load()" [disabled]="loading()">{{ loading() ? 'Working…' : 'Recalculate' }}</button>
+  </div>
+  @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
+
+  @if (risk(); as r) {
+    @if (!r.contributions.length) {
+      <p class="note">Nothing held yet, so nothing at risk: buy something to see its risk here.</p>
+    } @else {
+      @if (v(); as v) {
+        <div class="lvl" role="radiogroup" aria-label="Confidence">
+          @for (l of ['95', '99']; track l) {
+            <button type="button" role="radio" [attr.aria-checked]="level() === l" [class.on]="level() === l" (click)="level.set($any(l))">{{ l }}%</button>
+          }
+        </div>
+        <div class="tiles">
+          <div class="tile">
+            <span class="t-label" [title]="'The loss exceeded on only ' + (100 - +level()) + '% of days over the past year'">One-day value at risk</span>
+            <span class="t-value">{{ money(v.var1d, base(), false, 0) }}</span>
+            <span class="t-sub">{{ pct(v.var1dPct, false, 2) }} of the portfolio · worse on {{ v.daysWorse }} of {{ r.days }} days</span>
+          </div>
+          <div class="tile">
+            <span class="t-label" title="The average loss on those worst days">Expected shortfall</span>
+            <span class="t-value">{{ money(v.es1d, base(), false, 0) }}</span>
+            <span class="t-sub">{{ pct(v.es1dPct, false, 2) }}: the average on the worst {{ 100 - +level() }}% of days</span>
+          </div>
+          <div class="tile">
+            <span class="t-label" title="One-day VaR times the square root of 10: a rough rule that treats days as independent">Ten-day value at risk</span>
+            <span class="t-value">{{ money(v.var10d, base(), false, 0) }}</span>
+            <span class="t-sub">{{ pct(v.var10dPct, false, 1) }} · rough: √10 × one day</span>
+          </div>
+          <div class="tile">
+            <span class="t-label" title="Annualized, from daily returns in your base currency">Volatility</span>
+            <span class="t-value">{{ pct(r.volatility, false, 1) }}</span>
+            <span class="t-sub">Beta vs {{ r.benchmark }}: {{ r.beta !== null ? r.beta.toFixed(2) : '–' }}</span>
+          </div>
+        </div>
+        <p class="note">Historical simulation over {{ r.days }} trading days ({{ r.from | date: 'MMM d, y' }} to {{ r.to | date: 'MMM d, y' }}).
+          A normal-distribution estimate gives {{ money(v.normalVar1d, base(), false, 0) }}@if (v.var1d > v.normalVar1d * 1.1) {: the real bad days were worse than a bell curve suggests}. Past swings don't cap future ones.</p>
+      } @else {
+        <p class="note">Value at risk needs at least 60 trading days of prices that every holding shares.</p>
+      }
+
+      <h3>Where the risk comes from</h3>
+      <div class="scroll">
+        <table class="contrib">
+          <thead><tr><th>Holding</th><th class="num">Weight</th><th class="num" title="Annualized, in your base currency">Volatility</th><th class="num" title="Against its own market: SPY or the TSX 60">Beta</th><th>Share of risk</th></tr></thead>
+          <tbody>
+            @for (c of r.contributions; track c.ticker) {
+              <tr>
+                <td><a class="tk" [routerLink]="['/admin/market/stock', c.ticker]">{{ c.ticker }}</a></td>
+                <td class="num">{{ pct(c.weight, false, 1) }}</td>
+                <td class="num">{{ pct(c.volatility, false, 0) }}</td>
+                <td class="num">{{ c.beta !== null ? c.beta.toFixed(2) : '–' }}</td>
+                <td>
+                  @if (c.riskShare !== null) {
+                    <span class="rshare"><span class="sbar" aria-hidden="true"><span [style.width.%]="(Math.max(c.riskShare, 0) / maxShare()) * 100"></span></span>{{ pct(c.riskShare, false, 0) }}</span>
+                  } @else { – }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="note">A holding's share of the portfolio's swings, allowing for how it moves with the others. When one holding carries much more of the risk than its weight, it dominates how the portfolio moves.</p>
+
+      <h3>Stress tests</h3>
+      @if (worstStress(); as w) {
+        <p class="note">Today's holdings put through past market falls. The worst: the {{ w.label }}, {{ pct(w.change, true) }} ({{ money(w.pnl, base(), true, 0) }}).</p>
+      }
+      <div class="stress" role="table" aria-label="Stress tests">
+        @for (s of r.stress; track s.key) {
+          <div class="srow" role="row">
+            <button type="button" class="s-name" role="cell" (click)="toggle(s.key)" [attr.aria-expanded]="open() === s.key">
+              <b>{{ s.label }}</b>
+              <span class="soft sub">{{ s.start | date: 'MMM d, y' }} to {{ s.end | date: 'MMM d, y' }}</span>
+            </button>
+            <span class="s-bar" role="cell" aria-hidden="true">
+              <span class="zero"></span>
+              @let b = bar(s.change);
+              @if (b) { <span class="b" [class.neg]="(s.change ?? 0) < 0" [style.left.%]="b.left" [style.width.%]="b.width"></span> }
+            </span>
+            <span class="num" role="cell">
+              @if (s.change !== null) {
+                <b [class.up]="s.change > 0" [class.down]="s.change < 0">{{ pct(s.change, true) }}</b>
+                <span class="sub">{{ money(s.pnl, base(), true, 0) }}</span>
+              } @else { <span class="soft">No prices</span> }
+            </span>
+            <span class="num soft mkt" role="cell">{{ s.marketTicker }} {{ pct(s.market, true) }}<span class="sub">the market@if (s.estimated) {; {{ s.estimated }} estimated}</span></span>
+          </div>
+          @if (open() === s.key) {
+            <div class="sdetail">
+              <p class="note">{{ s.note }}</p>
+              <ul>
+                @for (h of s.holdings; track h.ticker) {
+                  <li>
+                    <span class="tk">{{ h.ticker }}</span>
+                    @if (h.change !== null) {
+                      <span [class.up]="h.change > 0" [class.down]="h.change < 0">{{ pct(h.change, true) }}</span>
+                      <span class="soft">{{ money(h.pnl, base(), true, 0) }}@if (h.how === 'estimated') { · estimated from its beta: not listed yet }</span>
+                    } @else { <span class="soft">no prices for this period</span> }
+                  </li>
+                }
+              </ul>
+            </div>
+          }
+        }
+      </div>
+      <p class="note">Changes are in {{ base() === 'CAD' ? 'Canadian' : 'US' }} dollars, so they include the exchange rate's move over each period.</p>
+
+      <h3>What if</h3>
+      <div class="scroll">
+        <table class="shocks">
+          <tbody>
+            @for (s of r.shocks; track s.key) {
+              <tr [title]="s.help">
+                <td>{{ s.label }}</td>
+                <td class="num"><b [class.up]="s.pnl > 0.5" [class.down]="s.pnl < -0.5">{{ money(s.pnl, base(), true, 0) }}</b></td>
+                <td class="num soft">{{ pct(s.pnl / r.totalValue, true) }}</td>
+                <td class="soft help">{{ s.help }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  } @else if (loading()) {
+    <p class="note">Working out the risk… The first time fetches ten years of prices for the stress tests.</p>
+  }
+
+  <h3 id="size-h">Position size</h3>
+  <p class="note">How many shares to buy so that a fall to your stop loses a set share of the portfolio.</p>
+  <form class="sizer" (ngSubmit)="size()" aria-labelledby="size-h">
+    <div><label for="sz-t">Stock</label><input id="sz-t" name="t" maxlength="15" required autocomplete="off" placeholder="e.g. MSFT" [(ngModel)]="sizeTicker" /></div>
+    <div><label for="sz-r" title="The most you'd accept losing on this position, as a share of the whole portfolio">Risk (% of portfolio)</label><input id="sz-r" name="r" type="number" min="0.1" max="10" step="0.1" [(ngModel)]="riskPct" /></div>
+    <div><label for="sz-e">Entry price</label><input id="sz-e" name="e" type="number" min="0" step="any" placeholder="Last close" [(ngModel)]="entry" /></div>
+    <div><label for="sz-s">Stop price</label><input id="sz-s" name="s" type="number" min="0" step="any" [placeholder]="atrMult + ' × ATR below'" [(ngModel)]="stop" /></div>
+    <div><label for="sz-a" title="Without a stop price: the stop goes this many 14-day ATRs below the entry">ATR multiple</label><input id="sz-a" name="a" type="number" min="0.5" max="10" step="0.5" [(ngModel)]="atrMult" /></div>
+    <div><label for="sz-m">Max position (%)</label><input id="sz-m" name="m" type="number" min="1" max="100" step="1" [(ngModel)]="maxPct" /></div>
+    <button class="btn ink sm" type="submit" [disabled]="sizing() || !sizeTicker.trim()">{{ sizing() ? 'Working…' : 'Size it' }}</button>
+  </form>
+  @if (sizeError()) { <p class="err" role="alert">{{ sizeError() }}</p> }
+  @if (sized(); as s) {
+    <div class="sized">
+      <p class="big"><b>{{ s.shares.toLocaleString('en-CA') }} shares</b> of {{ s.ticker }}
+        <span class="soft">for about {{ money(s.cost, s.baseCurrency, false, 0) }}, {{ pct(s.costPct, false, 1) }} of the portfolio</span></p>
+      <p>Entry {{ money(s.entry, s.currency) }}, stop {{ money(s.stop, s.currency) }} ({{ pct(s.stopPct, true) }}@if (s.atr !== null && !stop) {, {{ s.atrMult }} × the 14-day ATR of {{ money(s.atr, s.currency) }}}).
+        A fall to the stop loses {{ money(s.lossAtStop, s.baseCurrency, false, 0) }} ({{ pct(s.lossAtStopPct, false, 2) }}), within the {{ money(s.riskBudget, s.baseCurrency, false, 0) }} budget. The size is {{ limitText(s) }}.</p>
+      @if (paper() && s.shares > 0) {
+        <button class="btn line sm" type="button" (click)="useSize.emit({ ticker: s.ticker, quantity: s.shares })">Put in the trade form</button>
+      }
+      <p class="note">A stop is a plan, not a guarantee: prices can gap past it. Last close {{ money(s.lastClose, s.currency) }} on {{ s.lastDay | date: 'MMM d' }}.</p>
+    </div>
+  }
+</section>

@@ -1,8 +1,8 @@
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, throwError } from 'rxjs';
 
-import { NewEntry, NewPortfolio, PortfolioDetail, PortfolioListItem, TradeResult } from './portfolio.models';
+import { NewEntry, NewPortfolio, PortfolioDetail, PortfolioListItem, PortfolioRisk, PositionSize, TradeResult } from './portfolio.models';
 
 /** Admin portfolios API. The admin auth interceptor adds the Bearer token. */
 @Injectable({ providedIn: 'root' })
@@ -46,6 +46,19 @@ export class PortfolioApiService {
   refresh(id: number): Observable<{ refreshed: string[]; failed: { ticker: string; error: string }[]; portfolio: PortfolioDetail }> {
     return this.wrap(this.http.post<{ refreshed: string[]; failed: { ticker: string; error: string }[]; portfolio: PortfolioDetail }>(
       `${this.base}/${id}/refresh`, {}));
+  }
+
+  /** VaR, risk contributions, stress tests and shocks for today's holdings. */
+  risk(id: number): Observable<PortfolioRisk> {
+    return this.wrap(this.http.get<PortfolioRisk>(`${this.base}/${id}/risk`));
+  }
+
+  /** Shares to buy from a risk budget and a stop (an ATR multiple below the entry by default). */
+  size(id: number, q: { ticker: string; riskPct: number; maxPct: number; atrMult: number; entry?: number | null; stop?: number | null }): Observable<PositionSize> {
+    let params = new HttpParams().set('ticker', q.ticker).set('risk_pct', q.riskPct).set('max_pct', q.maxPct).set('atr_mult', q.atrMult);
+    if (q.entry) params = params.set('entry', q.entry);
+    if (q.stop) params = params.set('stop', q.stop);
+    return this.wrap(this.http.get<PositionSize>(`${this.base}/${id}/size`, { params }));
   }
 
   private wrap<T>(req: Observable<T>): Observable<T> {

@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session
 
 from ..marketdata import MarketDataError, MarketDataService, validate_ticker
 from ..models import Portfolio, PortfolioTransaction, PriceBar
-from . import engine
+from . import engine, risk as risk_math
 from .engine import FX_TICKER, LedgerError, Tx, listing_currency
+from ..research.indicators import atr as atr_series
 
 
 def to_tx(row: PortfolioTransaction) -> Tx:
@@ -238,3 +239,85 @@ def add(db: Session, md: MarketDataService, p: Portfolio, data: dict, *, commit:
         db.flush()
         db.refresh(p)          # so the next check sees this entry
     return row
+
+
+# ---------- risk ----------
+_deep_fetched: set[str] = set()       # tickers already fetched back to the earliest stress test, this process
+
+
+def ensure_deep(md: MarketDataService, tickers: list[str]) -> None:
+    """Fetches ten years for tickers whose saved prices don't reach the earliest stress test.
+    A stock listed since then is fetched once per process, then left as it is."""
+    cov = md.coverage(tickers)
+    for t in tickers:
+        c = cov.get(t)
+        if t in _deep_fetched or (c and c["first"] <= risk_math.EARLIEST):
+            continue
+        try:
+            md.history(t, "10y", fallback=False)
+        except MarketDataError:
+            pass                       # stress tests estimate what they can't replay
+        _deep_fetched.add(t)
+
+
+def _valued(db: Session, md: MarketDataService, p: Portfolio):
+    txs = [to_tx(r) for r in p.transactions]
+    rates = Rates(md, needs_fx(p, txs))
+    led = engine.replay(txs, p.base_currency, rates.fx, paper=p.kind == "paper")
+    last, prev, asof = latest_closes(db, list(led.positions))
+    val = engine.value(led, last, prev, rates.now(p.base_currency), held_before(txs, asof))
+    return led, val, rates
+
+
+def risk(db: Session, md: MarketDataService, p: Portfolio) -> dict:
+    """VaR, risk contributions, stress tests and shocks for today's holdings. Raises LedgerError."""
+    led, _, _ = _valued(db, md, p)
+    held = list(led.positions)
+    benches = list(risk_math.BENCHMARK.values())
+    ensure_deep(md, held + benches + [FX_TICKER])
+    led, val, rates = _valued(db, md, p)           # again: the fetch may have added newer closes
+    closes = {t: md.stored(t)["Close"] for t in held}
+    bench = {b: md.stored(b)["Close"] for b in benches}
+    cash = {c["currency"]: c["amountBase"] for c in val["cash"]}
+    out = risk_math.analyze(val["holdings"], val["summary"]["totalValue"], cash, p.base_currency, closes,
+                            rates.series if not rates.series.empty else None, bench)
+    out["pricesAsOf"] = max((c.index[-1].date() for c in closes.values() if not c.empty), default=None)
+    return out
+
+
+def size(db: Session, md: MarketDataService, p: Portfolio, ticker: str, *, risk_pct: float, max_pct: float,
+         atr_mult: float, entry: float | None, stop: float | None) -> dict:
+    """Position size for a new buy of `ticker` in this portfolio. Raises LedgerError."""
+    try:
+        ticker = validate_ticker(ticker)
+    except MarketDataError as exc:
+        raise LedgerError(str(exc)) from exc
+    failed = ensure_prices(md, [ticker])
+    if failed:
+        raise LedgerError(failed[0]["error"])
+    currency = listing_currency(ticker)
+    if currency != p.base_currency:
+        ensure_prices(md, [FX_TICKER])
+    _, val, rates = _valued(db, md, p)
+    total = val["summary"]["totalValue"]
+    if total <= 0:
+        raise LedgerError("The portfolio has no value to size a position against.")
+    frame = md.stored(ticker).tail(300)
+    a = atr_series(frame["High"], frame["Low"], frame["Close"]).dropna()
+    atr_now = float(a.iloc[-1]) if len(a) else None
+    last = float(frame["Close"].iloc[-1])
+    entry = entry or last
+    if stop is None:
+        if atr_now is None:
+            raise LedgerError("Not enough saved prices for the ATR: enter a stop price.")
+        stop = entry - atr_mult * atr_now
+    fx = rates.fx(currency, p.base_currency)
+    try:
+        result = risk_math.size(total=total, entry=entry, stop=stop, fx=fx, risk_pct=risk_pct, max_pct=max_pct,
+                                cash_base=val["summary"]["cashValue"] if p.kind == "paper" else None)
+    except ValueError as exc:
+        raise LedgerError(str(exc)) from exc
+    return {"ticker": ticker, "currency": currency, "baseCurrency": p.base_currency, "totalValue": total,
+            "cashValue": val["summary"]["cashValue"], "lastClose": last, "lastDay": frame.index[-1].date().isoformat(),
+            "atr": atr_now, "atrMult": atr_mult, "entry": entry, "stop": stop, "fx": fx,
+            "riskPct": risk_pct, "maxPct": max_pct, **result}

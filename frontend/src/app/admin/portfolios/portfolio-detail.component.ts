@@ -6,6 +6,7 @@ import { Router, RouterLink } from '@angular/router';
 import { KIND_LABEL, money, pct, quantity } from './money';
 import { PortfolioApiService } from './portfolio-api.service';
 import { PortfolioChartComponent } from './portfolio-chart.component';
+import { PortfolioRiskComponent } from './portfolio-risk.component';
 import { Currency, EntryKind, LedgerEntry, NewEntry, PortfolioDetail } from './portfolio.models';
 
 const CAD_SUFFIXES = ['.TO', '.V', '.NE', '.CN'];
@@ -13,7 +14,7 @@ const CAD_SUFFIXES = ['.TO', '.V', '.NE', '.CN'];
 /** One portfolio: value, gains, holdings, history and its ledger, with trading (paper) or entry (tracked). */
 @Component({
   selector: 'app-portfolio-detail',
-  imports: [FormsModule, NgTemplateOutlet, RouterLink, PortfolioChartComponent],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, PortfolioChartComponent, PortfolioRiskComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'chart-theme' },
   templateUrl: './portfolio-detail.component.html',
@@ -58,6 +59,15 @@ export class PortfolioDetailComponent implements OnInit {
 
   // entry form
   entry: NewEntry = this.blankEntry('buy');
+
+  /** Puts a sized buy in the trade form and moves there. */
+  useSize(s: { ticker: string; quantity: number }): void {
+    this.side = 'buy';
+    this.tradeTicker = s.ticker;
+    this.tradeQty = s.quantity;
+    this.message.set(`${s.quantity} ${s.ticker} is in the trade form: check it, then buy.`);
+    document.getElementById('t-qty')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
 
   ngOnInit(): void {
     this.load();

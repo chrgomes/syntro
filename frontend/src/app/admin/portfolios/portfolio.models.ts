@@ -105,3 +105,101 @@ export interface NewEntry {
   currency?: Currency | null;
   note?: string;
 }
+
+// ---------- risk ----------
+export interface VarLevel {
+  var1d: number;
+  var1dPct: number;
+  es1d: number;
+  es1dPct: number;
+  var10d: number;
+  var10dPct: number;
+  normalVar1d: number;
+  normalVar1dPct: number;
+  daysWorse: number;
+}
+
+export interface RiskContribution {
+  ticker: string;
+  weight: number;
+  /** Annualized, in the base currency. */
+  volatility: number | null;
+  beta: number | null;
+  /** Share of the portfolio's volatility; they add up to 1. */
+  riskShare: number | null;
+}
+
+export interface StressHolding {
+  ticker: string;
+  change: number | null;
+  pnl: number | null;
+  how: 'actual' | 'estimated' | 'unknown';
+}
+
+export interface StressResult {
+  key: string;
+  label: string;
+  start: string;
+  end: string;
+  note: string;
+  pnl: number | null;
+  change: number | null;
+  market: number | null;
+  marketTicker: string;
+  estimated: number;
+  unknown: number;
+  worst: StressHolding | null;
+  holdings: StressHolding[];
+}
+
+export interface ShockResult {
+  key: string;
+  label: string;
+  help: string;
+  pnl: number;
+  holdings: { ticker: string; pnl: number; beta?: number | null }[];
+}
+
+export interface PortfolioRisk {
+  totalValue: number;
+  baseCurrency: Currency;
+  days: number;
+  from: string | null;
+  to: string | null;
+  var: Record<'95' | '99', VarLevel> | null;
+  volatility: number | null;
+  beta: number | null;
+  benchmark: string;
+  contributions: RiskContribution[];
+  stress: StressResult[];
+  shocks: ShockResult[];
+  pricesAsOf: string | null;
+}
+
+export interface PositionSize {
+  ticker: string;
+  currency: Currency;
+  baseCurrency: Currency;
+  totalValue: number;
+  cashValue: number;
+  lastClose: number;
+  lastDay: string;
+  atr: number | null;
+  atrMult: number;
+  entry: number;
+  stop: number;
+  fx: number;
+  riskPct: number;
+  maxPct: number;
+  shares: number;
+  limitedBy: 'risk' | 'cap' | 'cash';
+  riskBudget: number;
+  riskPerShare: number;
+  byRisk: number;
+  byCap: number;
+  cost: number;
+  costPct: number | null;
+  lossAtStop: number;
+  lossAtStopPct: number | null;
+  stopPct: number;
+}

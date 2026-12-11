@@ -243,6 +243,19 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   fees; holdings with weights; currency exposure; a value-over-time chart against net deposits; and the ledger.
   Past values use dividend-adjusted closes, so they read slightly low before each dividend. Only US and Canadian
   listings (`.TO`, `.V`, `.NE`, `.CN`) are supported. Logic: `app/portfolio/engine.py` (no database or network).
+- **Risk** (`app/portfolio/risk.py`, no database or network), for what the portfolio holds now:
+  - *Value at risk* and *expected shortfall*, at 95% and 99%, by historical simulation over the last year of
+    daily returns in the base currency. The 10-day figure is √10 times the 1-day one, a rough rule.
+  - *Where the risk comes from*: each holding's share of the portfolio's volatility, with its own volatility
+    and beta.
+  - *Stress tests* replay five past falls on today's holdings: late 2018, the COVID crash, the 2022 bear
+    market, August 2024 and the April 2025 tariff shock. A holding listed since then moves by its beta times
+    the market's move, and is marked as estimated. Ten years of prices are fetched the first time.
+  - *What if*: markets down 10/20/30% (each holding by its beta), and the US dollar 10% weaker or stronger
+    against the Canadian dollar.
+  - *Position size*: shares to buy so that a fall to the stop (by default 2 × the 14-day ATR below the entry)
+    loses a set share of the portfolio (1% by default), capped at a maximum position (20%). For a paper
+    portfolio it is also limited by cash on hand, and can be put straight into the trade form.
 
 **Admin Predictor** (`/admin/predictor`, admin sign-in required, never shown on the public site):
 
