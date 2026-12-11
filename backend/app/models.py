@@ -192,6 +192,32 @@ class WatchlistItem(Base):
     added_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
+class ScoreSettings(Base):
+    """The opportunity-score weights the admin chose (one row). See app/research/scoring.py."""
+    __tablename__ = "score_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    weights: Mapped[dict] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class ScoreSnapshot(Base):
+    """
+    A stock's opportunity score as first computed on a day, with the factor scores and weights
+    behind it. Permanent, like forecasts: later scores that day don't replace it, so the record
+    can be checked against what happened next.
+    """
+    __tablename__ = "score_snapshots"
+    __table_args__ = (UniqueConstraint("ticker", "day", name="uq_score_snapshots_ticker_day"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ticker: Mapped[str] = mapped_column(String(15), index=True)
+    day: Mapped[date] = mapped_column(Date, index=True)        # last saved close the score used
+    score: Mapped[float] = mapped_column(Float)
+    close: Mapped[float] = mapped_column(Float)
+    factors: Mapped[dict] = mapped_column(JSON)
+    weights: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
 class SiteSetting(Base):
     """Key/value corporate details. Empty values render as 'to be published'."""
     __tablename__ = "site_settings"

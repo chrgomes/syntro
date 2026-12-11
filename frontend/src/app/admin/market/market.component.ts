@@ -12,6 +12,11 @@ import {
   Benchmark,
   MarketAnalytics,
   PriceHistory,
+  ScoreBand,
+  ScoreFactor,
+  ScoreFactorInfo,
+  ScoreRow,
+  ScoresResponse,
   SparkPoint,
   TickerStats,
   WatchlistItem,
@@ -29,6 +34,8 @@ const BENCHMARK_NAMES: Record<string, string> = {
   DIA: 'Dow Jones',
   '^GSPTSE': 'TSX Composite',
 };
+
+export const BAND_LABEL: Record<ScoreBand, string> = { strong: 'Strong', mixed: 'Mixed', weak: 'Weak' };
 
 export const VERDICT_LABEL: Record<'good' | 'warn' | 'bad', string> = {
   good: 'Edge confirmed',
@@ -95,6 +102,20 @@ export class MarketComponent implements OnInit {
     { key: 'ytd', label: 'YTD' },
     { key: '1y', label: '1Y' },
   ];
+
+  readonly scores = signal<ScoresResponse | null>(null);
+  readonly scoresError = signal('');
+  readonly bandLabel = BAND_LABEL;
+  /** The weights being edited, by factor key. */
+  weightDraft: Record<string, number> = {};
+  readonly savingWeights = signal(false);
+  readonly weightsError = signal('');
+  /** Watched stocks by score (no score last), then the benchmarks. */
+  readonly scoreRows = computed(() => {
+    const rows = this.scores()?.scores ?? [];
+    const by = (a: ScoreRow, b: ScoreRow) => (b.score ?? -1) - (a.score ?? -1);
+    return [...rows.filter((r) => !r.benchmark).sort(by), ...rows.filter((r) => r.benchmark).sort(by)];
+  });
 
   readonly items = computed(() => this.data()?.items ?? []);
   readonly benchmarks = computed(() => this.data()?.benchmarks ?? []);
@@ -302,6 +323,77 @@ export class MarketComponent implements OnInit {
       },
       error: (e: Error) => this.analyticsError.set(e.message),
     });
+    this.loadScores();
+  }
+
+  loadScores(): void {
+    this.api.scores().subscribe({
+      next: (s) => this.setScores(s),
+      error: (e: Error) => this.scoresError.set(e.message),
+    });
+  }
+
+  private setScores(s: ScoresResponse): void {
+    this.scores.set(s);
+    this.scoresError.set('');
+    this.weightDraft = { ...s.weights };
+  }
+
+  /** Each factor's share of the total weight, as the editor's live preview ("25%"). */
+  weightShare(key: string): string {
+    const s = this.scores();
+    if (!s) return '';
+    const counts = (k: string) => k !== 'forecast' || s.forecastFactor.on;
+    const total = s.factors.reduce((t, f) => t + (counts(f.key) ? Number(this.weightDraft[f.key]) || 0 : 0), 0);
+    if (!counts(key)) return 'off';
+    return total ? `${Math.round(((Number(this.weightDraft[key]) || 0) / total) * 100)}%` : '–';
+  }
+
+  saveWeights(defaults = false): void {
+    const s = this.scores();
+    if (!s) return;
+    const weights = defaults
+      ? Object.fromEntries(s.factors.map((f) => [f.key, f.defaultWeight]))
+      : Object.fromEntries(s.factors.map((f) => [f.key, Math.round(Number(this.weightDraft[f.key]) || 0)]));
+    this.savingWeights.set(true);
+    this.weightsError.set('');
+    this.api.saveScoreWeights(weights).subscribe({
+      next: (r) => {
+        this.savingWeights.set(false);
+        this.setScores(r);
+        this.message.set(defaults ? 'Score weights reset to the defaults.' : 'Score weights saved.');
+      },
+      error: (e: Error) => {
+        this.savingWeights.set(false);
+        this.weightsError.set(e.message);
+      },
+    });
+  }
+
+  factor(row: ScoreRow, key: string): ScoreFactor | undefined {
+    return row.factors.find((f) => f.key === key);
+  }
+
+  /** The factor's own number, in its unit: "+8.2%", "1.35", "Up 62%". */
+  factorValue(info: ScoreFactorInfo, f: ScoreFactor | undefined, row: ScoreRow): string {
+    if (!f || f.value === null) return '';
+    if (info.key === 'forecast' && row.forecast) {
+      const dir = { up: 'Up', down: 'Down', flat: 'Flat' }[row.forecast.direction];
+      return `${dir} ${Math.round(row.forecast.confidence * 100)}%`;
+    }
+    if (info.unit === 'ratio') return f.value.toFixed(2);
+    const pct = (f.value * 100).toFixed(Math.abs(f.value) < 0.1 ? 1 : 0);
+    return info.key === 'calm' ? `${pct}%` : `${f.value > 0 ? '+' : ''}${pct}%`;
+  }
+
+  factorTitle(info: ScoreFactorInfo, f: ScoreFactor | undefined, row: ScoreRow): string {
+    if (!f || f.score === null) {
+      return info.key === 'forecast'
+        ? `No forecast from the ${row.lastDay ?? 'latest'} close by the current model yet`
+        : 'Not enough saved history yet';
+    }
+    const points = f.points !== null ? `, ${f.points.toFixed(1)} points of the score` : ', not counted';
+    return `${info.label}: ${this.factorValue(info, f, row)} scores ${Math.round(f.score)} of 100${points}`;
   }
 
   /** Background for a correlation cell: stronger colour for stronger links, red when negative. */

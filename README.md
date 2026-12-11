@@ -187,7 +187,13 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   SPY, with drawdowns, monthly returns, rolling Sharpe and beta, and some 50 more statistics. It takes a few
   seconds to build. The page runs no scripts and loads nothing from outside. QuantStats works out CAGR from
   trading days, so its figure can differ a little from the dashboard's growth per year.
-- **Export research data** downloads saved prices, forecasts, model versions and the watchlist as Parquet files,
+- **Opportunity scores** rank the watchlist (and benchmarks) 0–100 from six factors, each on a fixed scale so a
+  score means the same thing whatever else is watched: trend (close vs 200-day average), 12-month momentum,
+  Sharpe, calm (3-month volatility), resilience (worst drop of the year) and the latest forecast. The forecast
+  factor carries no weight until the Performance Lab finds the current model calls direction better than a coin
+  flip. Weights are editable (renormalized over the factors with data; at least 3 are needed for a score). The
+  day's first score per stock is kept in `score_snapshots`. A research aid for what to look at, not a signal.
+- **Export research data** downloads saved prices, forecasts, model versions, the watchlist and score snapshots as Parquet files,
   readable by DuckDB, pandas, Excel Power Query and most data tools. From the command line:
   `python -m app.research.export --out <folder>`. It's a research copy, not a database backup (see Backups).
 
@@ -269,5 +275,7 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | POST | `/api/admin/market/refresh` | Fetch and save recent prices for the watchlist and benchmarks |
 | GET | `/api/admin/market/quotes?tickers=`, `/history/{ticker}?period=` | Live quotes, chart prices |
 | GET | `/api/admin/market/analytics` | Returns, volatility, drawdowns, correlations (DuckDB); Sharpe, Sortino, beta, win rate, CAGR (QuantStats) |
+| GET | `/api/admin/market/scores` | Opportunity scores; saves the day's first snapshot per stock |
+| PUT | `/api/admin/market/scores/weights` | Change the factor weights (0–100 each), returns the new scores |
 | GET | `/api/admin/market/export.zip` | Research data as Parquet files (DuckDB) |
 | GET | `/api/admin/market/report/{ticker}` | Full QuantStats report vs SPY (HTML) |

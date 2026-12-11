@@ -1,5 +1,6 @@
 """
-Research export: saved prices, forecasts, model versions and the watchlist as Parquet files,
+Research export: saved prices, forecasts, model versions, the watchlist and opportunity-score
+snapshots as Parquet files,
 written with DuckDB. Parquet is compact and typed, and DuckDB, pandas, Polars, Excel Power
 Query and most data tools read it directly. It also works as a portable backup of the
 research data (it is not a full database backup: use mysqldump for that).
@@ -24,7 +25,7 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import ModelVersion, PredictionRun, PriceBar, WatchlistItem
+from ..models import ModelVersion, PredictionRun, PriceBar, ScoreSnapshot, WatchlistItem
 
 README = """SYNTRO research export ({day})
 
@@ -34,6 +35,8 @@ Files (Parquet, zstd-compressed):
                            full dashboard payload as JSON text
   model_versions.parquet   model versions with their settings (settings_json)
   watchlist.parquet        stocks on the market dashboard watchlist
+  score_snapshots.parquet  each stock's opportunity score as first computed on a day, with one
+                           <factor>_score column per factor and the weights used (weights_json)
 A table with no rows yet has no file.
 
 Open with DuckDB (https://duckdb.org), for example:
@@ -60,7 +63,8 @@ def _frames(db: Session) -> dict[str, pd.DataFrame]:
         "label": r.label, "model_version": f"{versions[r.model_version_id].name} {versions[r.model_version_id].version}",
         "model_version_id": r.model_version_id, "model": r.model, "last_date": r.last_date,
         "next_date": r.next_date, "last_close": r.last_close, "forecast_price": r.forecast_price,
-        "forecast_low": r.forecast_low, "forecast_high": r.forecast_high, "verdict": r.verdict,
+        "forecast_low": r.forecast_low, "forecast_high": r.forecast_high, "direction": r.direction,
+        "confidence": r.confidence, "verdict": r.verdict,
         "holdout_confirmed": r.holdout_confirmed, "review_status": r.review_status, "notes": r.notes,
         "actual_close": r.actual_close, "actual_checked_at": r.actual_checked_at, "archived_at": r.archived_at,
         "result_json": json.dumps(r.result),
@@ -72,11 +76,17 @@ def _frames(db: Session) -> dict[str, pd.DataFrame]:
     } for v in versions.values()])
     watchlist = pd.DataFrame([{"ticker": w.ticker, "note": w.note, "added_at": w.added_at}
                               for w in db.scalars(select(WatchlistItem).order_by(WatchlistItem.added_at))])
-    return {"price_bars": bars, "prediction_runs": runs, "model_versions": model_versions, "watchlist": watchlist}
+    snapshots = pd.DataFrame([{
+        "ticker": sn.ticker, "day": sn.day, "score": sn.score, "close": sn.close,
+        **{f"{k}_score": (v or {}).get("score") for k, v in sorted(sn.factors.items())},
+        "weights_json": json.dumps(sn.weights, sort_keys=True), "created_at": sn.created_at,
+    } for sn in db.scalars(select(ScoreSnapshot).order_by(ScoreSnapshot.day, ScoreSnapshot.ticker))])
+    return {"price_bars": bars, "prediction_runs": runs, "model_versions": model_versions, "watchlist": watchlist,
+            "score_snapshots": snapshots}
 
 
 # Date-only columns: written as Parquet DATE rather than timestamps
-DATE_COLUMNS = {"price_bars": ["day"], "prediction_runs": ["last_date", "next_date"]}
+DATE_COLUMNS = {"price_bars": ["day"], "prediction_runs": ["last_date", "next_date"], "score_snapshots": ["day"]}
 
 
 def write_parquet(db: Session, folder: Path) -> list[Path]:

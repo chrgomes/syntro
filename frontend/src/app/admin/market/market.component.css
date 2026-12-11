@@ -62,3 +62,26 @@ tr.sel { background: var(--accent-soft); }
 .corr td { min-width: 64px; padding: 8px 6px; text-align: center; border-radius: 6px; font-variant-numeric: tabular-nums;
            border: 1px solid var(--line); }
 .corr td.self { background: var(--panel); border-color: transparent; }
+
+.score-table td { vertical-align: middle; }
+.meter-wrap { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.meter { position: relative; width: 96px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--line) 70%, transparent); overflow: hidden; }
+.meter .fill { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: light-dark(#0b5ea8, #3d9be9); }
+.score-num { font-variant-numeric: tabular-nums; min-width: 2ch; text-align: right; }
+.band { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); }
+.band.b-strong { background: color-mix(in srgb, #1f8a5b 18%, transparent); border-color: transparent; }
+.band.b-weak { background: color-mix(in srgb, var(--err) 12%, transparent); border-color: transparent; }
+.fscore { font-variant-numeric: tabular-nums; font-weight: 600; }
+.score-table .off .fscore, th.off { color: var(--soft); font-weight: 400; }
+.forecast-state { margin: 10px 0 4px; }
+.weights { margin-top: 12px; }
+.weights summary { cursor: pointer; font-weight: 600; }
+.weights-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px 20px; margin-top: 12px; }
+.weight { display: grid; gap: 4px; font-size: 14px; align-content: start; }
+.w-label { font-weight: 600; }
+.weight input { width: 96px; align-self: start; }
+.w-help { font-size: 13px; font-weight: 400; }
+.weights-actions { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .score-table .sub { display: inline; margin: 0 0 0 6px; }
+}
