@@ -218,6 +218,107 @@ class ScoreSnapshot(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
+class Portfolio(Base):
+    """
+    A portfolio valued in CAD or USD. "tracked" holds real positions entered by hand; "paper" is
+    simulated trading at live prices, whose trades are permanent (no edits or deletes).
+    """
+    __tablename__ = "portfolios"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    base_currency: Mapped[str] = mapped_column(String(3))           # CAD | USD
+    kind: Mapped[str] = mapped_column(String(8), default="tracked")  # tracked | paper
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    transactions: Mapped[list["PortfolioTransaction"]] = relationship(
+        back_populates="portfolio", cascade="all, delete-orphan",
+        order_by="(PortfolioTransaction.day, PortfolioTransaction.id)")
+
+
+class PortfolioTransaction(Base):
+    """
+    One ledger entry. buy/sell: ticker, quantity, price (per share, in the listing's currency) and
+    fee. deposit/withdraw/dividend: amount. Every entry moves cash in its currency (CAD or USD).
+    """
+    __tablename__ = "portfolio_transactions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    portfolio_id: Mapped[int] = mapped_column(ForeignKey("portfolios.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(8))                     # buy | sell | deposit | withdraw | dividend
+    day: Mapped[date] = mapped_column(Date)
+    ticker: Mapped[str | None] = mapped_column(String(15), nullable=True)
+    quantity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    amount: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fee: Mapped[float] = mapped_column(Float, default=0.0)
+    currency: Mapped[str] = mapped_column(String(3))
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    portfolio: Mapped[Portfolio] = relationship(back_populates="transactions")
+
+
+class PaperOrder(Base):
+    """
+    A limit or stop order in a paper portfolio, waiting for its price. The background checker
+    fills it at the live price once the condition is met (limit buy: at or below the price; limit
+    sell: at or above; stop buy: at or above; stop sell: at or below), saving an ordinary trade.
+    """
+    __tablename__ = "paper_orders"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    portfolio_id: Mapped[int] = mapped_column(ForeignKey("portfolios.id", ondelete="CASCADE"), index=True)
+    side: Mapped[str] = mapped_column(String(4))                     # buy | sell
+    type: Mapped[str] = mapped_column(String(5))                     # limit | stop
+    ticker: Mapped[str] = mapped_column(String(15))
+    quantity: Mapped[float] = mapped_column(Float)
+    price: Mapped[float] = mapped_column(Float)                      # limit or stop price, listing currency
+    status: Mapped[str] = mapped_column(String(9), default="open", index=True)  # open | filled | cancelled | expired | rejected
+    expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)       # last day it can fill; none: until cancelled
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    fill_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    transaction_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    message: Mapped[str] = mapped_column(String(300), default="")   # why it was rejected
+    last_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class PriceAlert(Base):
+    """
+    A price alert on a ticker: above or below a price, or a day's move of at least a percentage.
+    "above"/"below" fire when the price crosses the level, then re-arm once it's back on the other
+    side (or switch off, for one-time alerts); "move" fires at most once a day.
+    """
+    __tablename__ = "price_alerts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ticker: Mapped[str] = mapped_column(String(15), index=True)
+    kind: Mapped[str] = mapped_column(String(5))                     # above | below | move
+    threshold: Mapped[float] = mapped_column(Float)                  # a price, or a percentage for move
+    repeat: Mapped[bool] = mapped_column(Boolean, default=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    armed: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    triggered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    triggered_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    times_triggered: Mapped[int] = mapped_column(Integer, default=0)
+    last_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_change: Mapped[float | None] = mapped_column(Float, nullable=True)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class Notification(Base):
+    """Something the admin should see: an alert fired, or an order filled, expired or was rejected."""
+    __tablename__ = "notifications"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(12))                    # alert | order
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(String(600), default="")
+    link: Mapped[str] = mapped_column(String(200), default="")       # admin route to open
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    emailed: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
 class SiteSetting(Base):
     """Key/value corporate details. Empty values render as 'to be published'."""
     __tablename__ = "site_settings"

@@ -6,7 +6,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
 from .db import Base, engine
-from .routers import admin, contact, market, predictor, public
+from .alerts import scheduler
+from .routers import admin, alerts, contact, market, portfolio, predictor, public
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -15,7 +16,9 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 async def lifespan(_: FastAPI):
     if settings.auto_create_tables:
         Base.metadata.create_all(engine)
+    scheduler.start()
     yield
+    scheduler.stop()
 
 
 app = FastAPI(
@@ -51,6 +54,8 @@ app.include_router(contact.router)
 app.include_router(admin.router)
 app.include_router(predictor.router)
 app.include_router(market.router)
+app.include_router(portfolio.router)
+app.include_router(alerts.router)
 
 
 @app.get("/api/health", tags=["meta"])

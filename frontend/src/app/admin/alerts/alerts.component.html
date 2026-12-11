@@ -1,0 +1,101 @@
+<div class="alerts-page">
+  <div class="head">
+    <div>
+      <h1>Alerts</h1>
+      <p class="soft">Price alerts on any stock, and what your paper orders did. Research tool only, not investment advice.</p>
+    </div>
+    <div class="head-actions">
+      <button class="btn line sm" type="button" (click)="checkNow()" [disabled]="checking()">{{ checking() ? 'Checking…' : 'Check now' }}</button>
+    </div>
+  </div>
+
+  @if (status(); as s) {
+    <p class="checker note">
+      @if (s.enabled) {
+        <span class="dot on" aria-hidden="true"></span> Checked {{ intervalText(s) }} while the API is running
+        @if (s.lastRun) { · last check {{ s.lastRun | date: 'HH:mm' }} } @else { · first check shortly }
+      } @else {
+        <span class="dot" aria-hidden="true"></span> Background checks are off (<code>SCHEDULER_ENABLED=false</code>): use Check now.
+      }
+      · {{ s.email ? 'New notifications are emailed too.' : 'Email is off: set SMTP and ALERT_NOTIFY_TO to get emails.' }}
+      @if (s.lastError) { <span class="err-inline">Last check failed: {{ s.lastError }}</span> }
+    </p>
+  }
+  @if (message()) { <p class="note" role="status">{{ message() }}</p> }
+  @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
+
+  <div class="layout">
+    <section class="card" aria-labelledby="new-h">
+      <h2 id="new-h">New alert</h2>
+      <form class="new" (ngSubmit)="create()">
+        <div><label for="al-t">Stock</label>
+          <input id="al-t" name="ticker" maxlength="15" required autocomplete="off" placeholder="e.g. AAPL or RY.TO"
+                 [ngModel]="draft.ticker" (ngModelChange)="draft.ticker = $event.toUpperCase()" /></div>
+        <div><label for="al-k">When it</label>
+          <select id="al-k" name="kind" [(ngModel)]="draft.kind">
+            @for (k of kinds; track k.key) { <option [value]="k.key">{{ k.label }}</option> }
+          </select></div>
+        <div><label for="al-v">{{ draft.kind === 'move' ? 'Percent' : 'Price' }}</label>
+          <input id="al-v" name="threshold" type="number" min="0" step="any" required [(ngModel)]="draft.threshold" /></div>
+        <div class="wide"><label for="al-n">Note (optional)</label>
+          <input id="al-n" name="note" maxlength="300" placeholder="e.g. Breakout above the 52-week high" [(ngModel)]="draft.note" /></div>
+        <label class="check"><input type="checkbox" name="repeat" [(ngModel)]="draft.repeat" />
+          <span>{{ draft.kind === 'move' ? 'Every day it happens' : 'Every time it crosses' }} <span class="soft">(otherwise once, then off)</span></span></label>
+        <button class="btn ink sm" type="submit" [disabled]="saving() || !draft.ticker.trim() || !((draft.threshold ?? 0) > 0)">{{ saving() ? 'Saving…' : 'Set alert' }}</button>
+      </form>
+      @if (formError()) { <p class="err" role="alert">{{ formError() }}</p> }
+      <p class="note">Checked against live prices, which can be delayed by 15 minutes or so for some exchanges.</p>
+    </section>
+
+    <section class="card notes" aria-labelledby="notes-h">
+      <div class="card-head">
+        <h2 id="notes-h">Notifications @if (unread()) { <span class="badge">{{ unread() }}</span> }</h2>
+        @if (unread()) { <button class="btn line sm" type="button" (click)="markAllRead()">Mark all read</button> }
+      </div>
+      <ul class="nlist">
+        @for (n of notes(); track n.id) {
+          <li [class.unread]="!n.read">
+            <button type="button" (click)="open(n)">
+              <span class="n-kind" [class.k-order]="n.kind === 'order'">{{ n.kind === 'order' ? 'Order' : 'Alert' }}</span>
+              <span class="n-main"><span class="n-title">{{ n.title }}</span>@if (n.body) { <span class="soft n-body">{{ n.body }}</span> }</span>
+              <span class="soft n-time">{{ n.createdAt + 'Z' | date: 'MMM d, HH:mm' }}</span>
+            </button>
+          </li>
+        } @empty {
+          <li class="soft empty-n">Nothing yet. When an alert fires or a paper order fills, it shows here.</li>
+        }
+      </ul>
+    </section>
+  </div>
+
+  <section class="block" aria-labelledby="list-h">
+    <h2 id="list-h">Your alerts <span class="soft count">{{ activeCount() }} on of {{ alerts().length }}</span></h2>
+    <div class="scroll">
+      <table class="stack">
+        <thead><tr><th>Stock</th><th>When it</th><th class="num">Last price</th><th>Status</th><th>Fired</th><th><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+          @for (a of alerts(); track a.id) {
+            <tr [class.off]="!a.active">
+              <td data-l="Stock"><span><a class="tk" [routerLink]="['/admin/market/stock', a.ticker]">{{ a.ticker }}</a>@if (a.note) { <span class="soft sub">{{ a.note }}</span> }</span></td>
+              <td data-l="When it"><span>{{ condition(a) }}<span class="soft sub">{{ a.repeat ? (a.kind === 'move' ? 'every day it happens' : 'every time') : 'once' }}</span></span></td>
+              <td data-l="Last price" class="num">
+                @if (a.lastPrice !== null) {
+                  <span>{{ a.lastPrice | number: '1.2-2' }}
+                  <span class="sub" [class.up]="(a.lastChange ?? 0) > 0" [class.down]="(a.lastChange ?? 0) < 0">{{ pct(a.lastChange, true) }} today@if (distance(a)) { · {{ distance(a) }} }</span></span>
+                } @else { – }
+              </td>
+              <td data-l="Status"><span class="pill" [class.on]="a.active && a.armed" [class.wait]="a.active && !a.armed">{{ stateLabel(a) }}</span></td>
+              <td data-l="Fired">@if (a.timesTriggered) { <span>{{ a.timesTriggered }}× <span class="soft sub">last {{ a.triggeredAt + 'Z' | date: 'MMM d, HH:mm' }}</span></span> } @else { <span class="soft">Not yet</span> }</td>
+              <td data-l="Actions" class="actions"><span>
+                <button class="btn line sm" type="button" (click)="toggle(a)">{{ a.active ? 'Turn off' : 'Turn on' }}</button>
+                <button class="btn line sm" type="button" (click)="remove(a)" [attr.aria-label]="'Delete the alert for ' + a.ticker">Delete</button>
+              </span></td>
+            </tr>
+          } @empty {
+            <tr><td colspan="6" class="soft">{{ loading() ? 'Loading…' : 'No alerts yet. Set one above.' }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>

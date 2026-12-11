@@ -14,12 +14,23 @@
   </label>
 </div>
 
+@if (lines().length || band()) {
+  <ul class="legend" aria-label="Lines on the chart">
+    @for (l of lines(); track l.key) {
+      <li><span class="swatch" [style.background]="l.color"></span>{{ l.label }}</li>
+    }
+    @if (band(); as b) {
+      <li><span class="swatch band-swatch" [style.background]="b.color"></span>{{ b.label }}</li>
+    }
+  </ul>
+}
+
 <svg
   #svg
   class="chart"
-  [attr.viewBox]="'0 0 ' + width() + ' ' + height()"
+  [attr.viewBox]="'0 0 ' + width() + ' ' + totalHeight()"
   role="img"
-  aria-label="Candlestick chart with volume, detected patterns and next-day forecast"
+  [attr.aria-label]="'Candlestick chart with volume' + (lines().length || band() ? ', indicator lines' : '') + (panes().length ? ', ' + panes().length + ' indicator panes' : '') + ', detected patterns and next-day forecast'"
   (mousemove)="onMove($event, svg)"
   (mouseleave)="onLeave()"
 >
@@ -29,7 +40,7 @@
     <text class="axis-label" [attr.x]="width() - margin.right + 8" [attr.y]="t.y" dominant-baseline="middle">{{ t.label }}</text>
   }
   @for (t of xTicks(); track $index) {
-    <text class="axis-label" [attr.x]="t.x" [attr.y]="height() - 8" text-anchor="middle">{{ t.label }}</text>
+    <text class="axis-label" [attr.x]="t.x" [attr.y]="totalHeight() - 8" text-anchor="middle">{{ t.label }}</text>
   }
 
   <!-- volume -->
@@ -39,10 +50,48 @@
     }
   }
 
+  <!-- band (behind the candles) -->
+  @if (bandPath(); as b) {
+    <path class="band-area" [attr.d]="b.area" [style.fill]="b.color" />
+    <path class="band-edge" [attr.d]="b.upperD" [style.stroke]="b.color" />
+    <path class="band-edge" [attr.d]="b.lowerD" [style.stroke]="b.color" />
+  }
+
   <!-- candles -->
   @for (b of bars(); track b.key) {
     <line [attr.x1]="b.x" [attr.x2]="b.x" [attr.y1]="b.wickTop" [attr.y2]="b.wickBottom" [style.stroke]="b.color" stroke-width="1" />
     <rect [attr.x]="b.bodyX" [attr.y]="b.bodyY" [attr.width]="b.bodyW" [attr.height]="b.bodyH" [style.fill]="b.color" rx="1" />
+  }
+
+  <!-- indicator lines on price -->
+  @for (l of linePaths(); track l.key) {
+    <path class="ind-line" [attr.d]="l.d" [style.stroke]="l.color" />
+  }
+
+  <!-- indicator panes -->
+  @for (p of paneShapes(); track p.key) {
+    <g class="pane">
+      <text class="pane-label" [attr.x]="margin.left" [attr.y]="p.top - 8">
+        <tspan class="pane-name">{{ p.label }}</tspan>
+        @for (r of p.readout; track r.label) {
+          <tspan dx="10" class="pane-swatch" [style.fill]="r.color">■</tspan><tspan dx="4">{{ r.label }} {{ r.value !== null && r.value !== undefined ? r.value.toFixed(p.decimals) : '–' }}</tspan>
+        }
+      </text>
+      <rect class="pane-frame" [attr.x]="margin.left" [attr.y]="p.top" [attr.width]="width() - margin.left - margin.right" [attr.height]="p.bottom - p.top" />
+      @for (t of p.ticks; track t.v) {
+        <line [class]="p.refs.length ? 'ref-line' : 'grid'" [attr.x1]="margin.left" [attr.x2]="width() - margin.right" [attr.y1]="t.y" [attr.y2]="t.y" />
+        <text class="axis-label" [attr.x]="width() - margin.right + 8" [attr.y]="t.y" dominant-baseline="middle">{{ t.label }}</text>
+      }
+      @if (p.zero !== null) {
+        <line class="zero-line" [attr.x1]="margin.left" [attr.x2]="width() - margin.right" [attr.y1]="p.zero" [attr.y2]="p.zero" />
+      }
+      @for (b of p.bars; track b.key) {
+        <rect class="pane-bar" [attr.x]="b.x" [attr.y]="b.y" [attr.width]="p.barW" [attr.height]="b.h" [style.fill]="b.color" />
+      }
+      @for (l of p.lines; track l.key) {
+        <path class="ind-line" [attr.d]="l.d" [style.stroke]="l.color" />
+      }
+    </g>
   }
 
   <!-- pattern markers -->
@@ -66,7 +115,7 @@
 
   <!-- hover -->
   @if (hover(); as h) {
-    <line class="crosshair" [attr.x1]="h.x" [attr.x2]="h.x" [attr.y1]="margin.top" [attr.y2]="height() - margin.bottom" />
+    <line class="crosshair" [attr.x1]="h.x" [attr.x2]="h.x" [attr.y1]="margin.top" [attr.y2]="totalHeight() - margin.bottom" />
     <g class="tooltip" [attr.transform]="'translate(' + h.boxX + ',' + h.boxY + ')'">
       <rect [attr.width]="h.boxW" [attr.height]="h.boxH" rx="6" />
       <text x="10" y="18" class="tooltip-title">{{ h.date }}</text>
@@ -87,6 +136,14 @@
           [class.up-text]="p.direction === 'bullish'" [class.down-text]="p.direction === 'bearish'">
           {{ p.direction === 'bullish' ? '▲' : p.direction === 'bearish' ? '▼' : '◆' }} {{ p.name }}
         </text>
+      }
+      @if (h.extraRows.length) {
+        <line class="tooltip-sep" x1="10" [attr.x2]="h.boxW - 10" [attr.y1]="h.extraRows[0].y - 14" [attr.y2]="h.extraRows[0].y - 14" />
+      }
+      @for (e of h.extraRows; track e.label) {
+        @if (e.color) { <rect x="10" [attr.y]="e.y - 8" width="8" height="8" rx="2" [style.fill]="e.color" /> }
+        <text [attr.x]="e.color ? 24 : 10" [attr.y]="e.y" class="tooltip-row">{{ e.label }}</text>
+        <text [attr.x]="h.boxW - 10" [attr.y]="e.y" text-anchor="end" class="tooltip-value">{{ e.value }}</text>
       }
     </g>
   }

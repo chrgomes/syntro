@@ -49,6 +49,14 @@ class MarketDataProvider(Protocol):
         """EPS surprise fractions indexed by the day the market could react; empty if none."""
         ...
 
+    def profile(self, ticker: str) -> dict:
+        """
+        What the company or fund is: {ticker, name, type, sector, industry, exchange, country,
+        currency, website, summary, employees, marketCap, trailingPE, forwardPE, dividendYield,
+        beta, averageVolume}. Any field may be None. Raises MarketDataError when there is none.
+        """
+        ...
+
 
 class TTLCache:
     """Thread-safe in-memory cache, to stay polite to providers between requests."""

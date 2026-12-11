@@ -5,7 +5,7 @@ Prices are read from the app database (MySQL, or SQLite in tests) through SQLAlc
 handed to an in-memory DuckDB connection; nothing is written anywhere. Everything uses
 split- and dividend-adjusted closes.
 
-  returns      1 week, 1, 3 and 12 months and year to date, against the last close on or
+  returns      the last day (against the previous saved close), 1 week, 1, 3 and 12 months and year to date, against the last close on or
                before that calendar date (so a gap in saved prices can't skew them)
   volatility   annualized spread of daily returns over the last 3 months
   drawdown     distance from the 52-week high now, and the worst fall from a running
@@ -56,6 +56,9 @@ SELECT
         for name, interval in (("ret_1w", "7 DAY"), ("ret_1m", "1 MONTH"), ("ret_3m", "3 MONTH"),
                                ("ret_1y", "1 YEAR"))
     )},
+    CASE WHEN l.days > 1 THEN
+        l.last_close / arg_max(d.close, d.day) FILTER (WHERE d.day < l.last_day) - 1
+    END AS ret_1d,
     CASE WHEN l.first_day < date_trunc('year', l.last_day) THEN
         l.last_close / arg_max(d.close, d.day) FILTER (WHERE d.day < date_trunc('year', l.last_day)) - 1
     END AS ret_ytd,
@@ -99,8 +102,8 @@ def _num(value) -> float | None:
     return None if value is None or pd.isna(value) else float(value)
 
 
-def market_stats(db: Session, tickers: list[str]) -> dict:
-    """Per-ticker stats and the correlation matrix, for tickers in the order given."""
+def market_stats(db: Session, tickers: list[str], correlation: bool = True) -> dict:
+    """Per-ticker stats and (unless turned off) the correlation matrix, for tickers in the order given."""
     tickers = list(dict.fromkeys(tickers))
     empty = {"stats": [], "correlation": {"tickers": [], "matrix": [], "days": []}}
     if not tickers:
@@ -113,7 +116,7 @@ def market_stats(db: Session, tickers: list[str]) -> dict:
     try:
         con.register("bars", bars)
         stats = {row["ticker"]: row for row in con.execute(STATS_SQL).df().to_dict("records")}
-        pairs = con.execute(CORRELATION_SQL).df().to_dict("records")
+        pairs = con.execute(CORRELATION_SQL).df().to_dict("records") if correlation else []
     finally:
         con.close()
 
@@ -127,7 +130,7 @@ def market_stats(db: Session, tickers: list[str]) -> dict:
             "lastDay": pd.Timestamp(s["last_day"]).date().isoformat(),
             "lastClose": _num(s["last_close"]),
             "savedDays": int(s["days"]),
-            "returns": {k: _num(s[f"ret_{k}"]) for k in ("1w", "1m", "3m", "ytd", "1y")},
+            "returns": {k: _num(s[f"ret_{k}"]) for k in ("1d", "1w", "1m", "3m", "ytd", "1y")},
             # Volatility needs a few weeks of daily returns to mean anything
             "volatility3m": _num(s["vol_3m"]) if int(s["vol_days"] or 0) >= 20 else None,
             "high52w": _num(s["high_52w"]),
@@ -136,6 +139,8 @@ def market_stats(db: Session, tickers: list[str]) -> dict:
             "maxDrawdown1y": _num(s["max_drawdown_1y"]),
         })
 
+    if not correlation:
+        return {"stats": out, "correlation": None}
     shown = [s["ticker"] for s in out]
     lookup = {(p["a"], p["b"]): p for p in pairs}
     matrix, days = [], []

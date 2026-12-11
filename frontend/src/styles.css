@@ -2,6 +2,7 @@
    Deep sea #0a2540, sky #8fd3ff, signal pink #ff5c8a (marks the human decision).
    Fonts: the visitor's own system fonts only; no web fonts are downloaded. */
 :root{--font:system-ui,-apple-system,'Segoe UI','Helvetica Neue',Arial,sans-serif;color-scheme:light dark;--sea:#0a2540;--sea2:#0f2f52;--sky:#8fd3ff;--pink:#ff5c8a;--bg:light-dark(#ffffff,#0b1a2c);--ink:light-dark(#0a2540,#e8f1fa);--soft:light-dark(#4a5f78,#a9bcd1);--line:light-dark(#d9e2ec,#22384f);--panel:light-dark(#f2f6fa,#102338);--link:light-dark(#0b5ea8,#8fd3ff);--err:light-dark(#c4153f,#ff8fab);--okbg:light-dark(#e3f6ec,#0f3b2a);--okfg:light-dark(#0d5c3a,#bdf0d6)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:80px}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--font);overflow-x:clip}
@@ -31,6 +32,7 @@ img{max-width:100%}
 :focus-visible{outline:3px solid var(--pink);outline-offset:2px}
 .empty{border:1px dashed var(--line);border-radius:14px;padding:34px;text-align:center;color:var(--soft)}
 .sample{display:inline-block;font-size:13px;color:var(--soft);border:1px dashed var(--line);border-radius:8px;padding:4px 10px;margin-bottom:18px}
+.tk{font-weight:700;color:var(--ink);text-decoration:none}.tk:hover{color:var(--link);text-decoration:underline}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* page header */
@@ -163,7 +165,8 @@ tr.click:hover td{background:var(--panel)}
 .admin aside{background:var(--sea);color:#c9dbee;padding:24px 16px;display:flex;flex-direction:column;gap:4px}
 .admin aside a{color:#c9dbee;text-decoration:none;padding:10px 12px;border-radius:8px}
 .admin aside a.active{background:#12345a;color:#fff;box-shadow:inset 3px 0 0 var(--pink)}
-.admin aside .spacer{flex:1}
+.admin aside .spacer{flex:1}.admin aside .theme-row{display:flex;padding:0 0 8px}
+.admin aside a.nav-badge{display:flex;align-items:center;justify-content:space-between;gap:8px}.admin aside .badge{min-width:20px;padding:0 6px;border-radius:999px;background:var(--pink);color:#fff;font-size:12px;font-weight:700;line-height:20px;text-align:center}
 .admin .content{padding:clamp(20px,3vw,40px)}
 .admin h1{font-size:32px;font-weight:300;margin-bottom:20px}
 .toolbar{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-bottom:18px}
@@ -177,4 +180,4 @@ tr.click:hover td{background:var(--panel)}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 /* Admin charts (Predictor, market dashboard): chart variables mapped onto the palette, light and dark */
-.chart-theme{--surface:var(--bg);--surface-raised:var(--panel);--border:var(--line);--grid:color-mix(in srgb,var(--line) 60%,transparent);--text:var(--ink);--text-muted:var(--soft);--accent:var(--link);--accent-soft:color-mix(in srgb,var(--link) 14%,transparent);--positive:light-dark(#0d7a4a,#3ddc97);--positive-soft:color-mix(in srgb,var(--positive) 14%,transparent);--negative:light-dark(#c4153f,#ff8fab);--negative-soft:color-mix(in srgb,var(--negative) 14%,transparent);--warning:light-dark(#a15c00,#f5b84d);--warning-soft:color-mix(in srgb,var(--warning) 16%,transparent);--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.chart-theme{--surface:var(--bg);--surface-raised:var(--panel);--border:var(--line);--grid:color-mix(in srgb,var(--line) 60%,transparent);--text:var(--ink);--text-muted:var(--soft);--accent:var(--link);--accent-soft:color-mix(in srgb,var(--link) 14%,transparent);--positive:light-dark(#0d7a4a,#3ddc97);--positive-soft:color-mix(in srgb,var(--positive) 14%,transparent);--negative:light-dark(#c4153f,#ff8fab);--negative-soft:color-mix(in srgb,var(--negative) 14%,transparent);--warning:light-dark(#a15c00,#f5b84d);--warning-soft:color-mix(in srgb,var(--warning) 16%,transparent);--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--series-1:light-dark(#257de0,#338ced);--series-2:light-dark(#f47230,#e76624);--series-3:light-dark(#00b894,#00a888)}

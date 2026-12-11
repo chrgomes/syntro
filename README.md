@@ -10,13 +10,15 @@ syntro-app/
 │   │   ├── models.py       articles, categories, leaders, inquiries, site settings, admins
 │   │   ├── schemas.py      request/response models and server-side validation
 │   │   ├── spam.py         timing tokens, honeypot, rate limiting
-│   │   ├── mailer.py       new-inquiry email notifications (SMTP)
+│   │   ├── mailer.py       new-inquiry and alert email notifications (SMTP)
 │   │   ├── security.py     password hashing, JWT admin sessions
 │   │   ├── seed.py         categories, settings keys, first admin, optional sample articles
 │   │   ├── marketdata/     market data adapter: Yahoo provider, saved daily prices
 │   │   ├── predictor/      admin Predictor: engine, model input, run scoring
-│   │   ├── research/       DuckDB analytics, Parquet export, QuantStats risk and reports
-│   │   └── routers/        public.py, contact.py, admin.py, predictor.py, market.py
+│   │   ├── research/       DuckDB analytics, Parquet export, QuantStats risk and reports, scores, indicators
+│   │   ├── portfolio/      portfolio ledger engine (costs, gains, currencies, history), risk, and its service
+│   │   ├── alerts/         price alert and order rules, the checker and its background scheduler
+│   │   └── routers/        public.py, contact.py, admin.py, predictor.py, market.py, portfolio.py, alerts.py
 │   ├── migrations/     Alembic migrations (0001 = baseline schema, then one file per change)
 │   ├── .env.example    local settings (copy to backend/.env)
 │   └── tests/          API, predictor and migration tests
@@ -24,7 +26,7 @@ syntro-app/
 │   ├── public/brand/   logo marks (white, black) and icons
 │   └── src/app/
 │       ├── pages/          the 7 public pages + article detail + 404
-│       ├── admin/          sign-in, inquiries, articles, leadership, site settings, market/, predictor/
+│       ├── admin/          sign-in, inquiries, articles, leadership, site settings, market/, portfolios/, predictor/, alerts/
 │       ├── shared/         header, footer, animated hero, article cards
 │       └── core/           API services, auth, SEO
 ├── docker-compose.yml  optional: MySQL + API + web (nginx)
@@ -143,6 +145,10 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   Change a label in `pages/intelligence.component.ts` (and `home.component.ts`) only once verified.
 - The investment process diagram and risk controls are labelled conceptual / planned.
 - No performance figures, assets, returns, addresses or phone numbers are hard-coded.
+- **Light and dark mode** follow the system setting. A button in the site header (and at the bottom of the
+  admin menu) switches mode; the choice is kept in the browser. Switching to the mode the system already shows
+  goes back to following the system. `public/theme.js` applies a saved choice before the page paints (it is a
+  file, not an inline script, so the CSP's `script-src 'self'` allows it).
 
 **CMS** (admin area, stored in MySQL):
 
@@ -163,7 +169,7 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 **Market dashboard** (`/admin/market`, admin sign-in required):
 
 - A watchlist of the stocks you're watching and assessing, each with an optional note. Adding a ticker checks
-  it has prices and saves a year of them; removing it keeps its saved prices and forecasts.
+  it has prices and saves two years of them; removing it keeps its saved prices and forecasts.
 - Live quotes (refreshed every minute while the page is open), today's change, a three-month trend line, the
   latest forecast and how it did, and each stock's track record. Benchmarks across the top
   (`MARKET_BENCHMARKS`, default SPY, QQQ, IWM).
@@ -173,8 +179,33 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   model version is skipped. Running it after each close is the quickest way to build the Performance Lab's
   record. The batch's progress is kept in memory, so it assumes the API runs as one process (as it does
   locally); a restart forgets the progress but never the saved forecasts.
-- Opening a stock shows a one-year candlestick chart with the pending forecast's range, recent forecasts, and
-  a link to run a new one in the Predictor. Prices refresh on page load; if Yahoo is down, saved prices are used.
+- **Stock pages** (`/admin/market/stock/{ticker}`): select any ticker on the market pages, or type one in the
+  box at the top, to see it in full. The page shows:
+  - the live quote and returns over 1 day to 1 year;
+  - a one-year candlestick chart with the pending forecast's range;
+  - the 52-week range, risk numbers, and market value, P/E and dividend yield from Yahoo;
+  - the opportunity score, with each factor and the score's history;
+  - forecasts and their track record;
+  - your note, and which portfolios hold the stock;
+  - what the company does, and how its sector peers and sector funds have moved.
+
+  Watch or stop watching from there. A stock with too few saved prices gets two years fetched first.
+- **Market overview** (`/admin/market/overview`) shows five indexes (S&P 500, Nasdaq 100, Dow, Russell 2000,
+  S&P/TSX 60), the 11 sectors and about 55 large US and Canadian companies, plus the stocks on your watchlist.
+  - Sectors: each sector fund's return (the Select Sector SPDRs in the US, iShares S&P/TSX Capped funds in
+    Canada), and how many of the overview's stocks in that sector rose.
+  - Top gainers and losers, and stocks at or near a 52-week high or low.
+  - A sortable table of every stock.
+  - Everything can be shown for 1 day, 1 week, 1 or 3 months, year to date or 1 year, for the US, Canada or both.
+
+  The list is fixed in `app/research/universe.py`. Opening the page refreshes prices if the last refresh was
+  more than 15 minutes ago (about 75 tickers, a few seconds; the first time fetches two years each). The
+  numbers come from saved prices, with the same definitions as Performance and risk.
+- **Technical indicators** on that chart, each switched on or off (the choice is kept in the browser): 20-, 50-
+  and 200-day moving averages and Bollinger bands (20, 2) on the price, with RSI (14) and MACD (12, 26, 9) in
+  panes below. Under the chart, a plain-language reading of each for the latest close, including ATR (14) as a
+  typical day's range. Computed in `app/research/indicators.py` (Wilder's smoothing for RSI and ATR) over two
+  years of prices, so the 200-day average is ready from the first day shown. Prices refresh on page load; if Yahoo is down, saved prices are used.
 - **Performance and risk**, computed with [DuckDB](https://duckdb.org) from saved prices: returns over 1 week,
   1, 3 and 12 months and year to date, volatility, distance from the 52-week high, the worst drop of the past
   year, and a correlation grid showing which stocks move together. DuckDB runs inside the API (no server to
@@ -183,7 +214,7 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   of saved prices: Sharpe, Sortino, beta against the first benchmark (SPY), and the share of up days, plus
   growth per year over saved history (up to 5 years, by calendar time). No risk-free rate. A stock needs about
   60 trading days of saved prices before these show, and a year for growth per year.
-- **Full report** (in a stock's detail panel) opens a QuantStats tearsheet in a new tab: five years against
+- **Full report** (on a stock's page) opens a QuantStats tearsheet in a new tab: five years against
   SPY, with drawdowns, monthly returns, rolling Sharpe and beta, and some 50 more statistics. It takes a few
   seconds to build. The page runs no scripts and loads nothing from outside. QuantStats works out CAGR from
   trading days, so its figure can differ a little from the dashboard's growth per year.
@@ -196,6 +227,62 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 - **Export research data** downloads saved prices, forecasts, model versions, the watchlist and score snapshots as Parquet files,
   readable by DuckDB, pandas, Excel Power Query and most data tools. From the command line:
   `python -m app.research.export --out <folder>`. It's a research copy, not a database backup (see Backups).
+
+**Portfolios** (`/admin/portfolios`, admin sign-in required):
+
+- Each portfolio reports in Canadian or US dollars and is either **tracked** (real holdings: enter each buy,
+  sell, deposit, withdrawal, dividend and currency exchange yourself) or **paper** (practice with pretend cash:
+  trades fill at the live price with no fee and can't be edited or removed afterwards).
+- Cash is kept in CAD and USD separately. US amounts count in the base currency at that day's USD/CAD close
+  (`USDCAD=X`, saved like any other price), so a US stock's cost is fixed in CAD when it's bought, as Canada's
+  adjusted cost base is, and its gain includes the currency's move. Costs are averaged; a sale's difference from
+  the average cost is realized gain.
+- Every entry is checked against the whole ledger: no selling shares not held on that date, and (paper) no
+  spending cash that isn't there. A paper buy of a stock in the other currency first converts just enough cash
+  at today's rate. An exchange more than 10% from that day's market rate is refused as a likely typo.
+- The page shows value, gain on money put in, the day's change, unrealized and realized gains, dividends and
+  fees; holdings with weights; currency exposure; a value-over-time chart against net deposits; and the ledger.
+  Past values use dividend-adjusted closes, so they read slightly low before each dividend. Only US and Canadian
+  listings (`.TO`, `.V`, `.NE`, `.CN`) are supported. Logic: `app/portfolio/engine.py` (no database or network).
+- **Risk** (`app/portfolio/risk.py`, no database or network), for what the portfolio holds now:
+  - *Value at risk* and *expected shortfall*, at 95% and 99%, by historical simulation over the last year of
+    daily returns in the base currency. The 10-day figure is √10 times the 1-day one, a rough rule.
+  - *Where the risk comes from*: each holding's share of the portfolio's volatility, with its own volatility
+    and beta.
+  - *Stress tests* replay five past falls on today's holdings: late 2018, the COVID crash, the 2022 bear
+    market, August 2024 and the April 2025 tariff shock. A holding listed since then moves by its beta times
+    the market's move, and is marked as estimated. Ten years of prices are fetched the first time.
+  - *What if*: markets down 10/20/30% (each holding by its beta), and the US dollar 10% weaker or stronger
+    against the Canadian dollar.
+  - *Position size*: shares to buy so that a fall to the stop (by default 2 × the 14-day ATR below the entry)
+    loses a set share of the portfolio (1% by default), capped at a maximum position (20%). For a paper
+    portfolio it is also limited by cash on hand, and can be put straight into the trade form.
+
+- **Limit and stop orders** (paper portfolios). Besides trading at the live price, the trade form places:
+  - a *limit* order: buy at or below a price, or sell at or above it;
+  - a *stop* order: sell once the price falls to a level (a stop-loss), or buy once it rises to one (a breakout).
+  Each is good until cancelled, for today only, or until a date. It's checked once when placed (if the price is
+  already met it fills at once) and then by the background checker; a met order fills whole at the live price
+  seen then, which can be worse than the order price after a gap. Cash and shares are checked when it fills: a
+  fill that fails is marked rejected, with the reason. A sell order can't be for more shares than are held less
+  other open sell orders, and an order price more than 5× from the market (or under a fifth of it) is refused as
+  a likely typo.
+
+**Alerts** (`/admin/alerts`, admin sign-in required):
+
+- Price alerts on any US or Canadian stock: when it rises above a price, falls below one, or moves by a set
+  percentage in a day. Once (then it turns off) or every time; a repeating price alert re-arms only after the price
+  has gone back across the level, so it doesn't fire on every check. An alert set on the far side of its level
+  waits for the next crossing.
+- Fired alerts and filled, rejected or expired paper orders become notifications, shown on the Alerts page with an
+  unread count in the sidebar, and emailed if SMTP is set up.
+- A background checker inside the API (`app/alerts/`) checks open orders and alerts against live quotes every
+  `SCHEDULER_INTERVAL_SECONDS` (300 by default, 60 at least) while the API runs. **Check now** runs one at once.
+  Settings in `backend/.env`:
+  - `SCHEDULER_ENABLED=false` turns the background checks off (Check now still works);
+  - `ALERT_EMAIL=false` stops the emails; `ALERT_NOTIFY_TO` sets who gets them (defaults to `INQUIRY_NOTIFY_TO`).
+  Run a single API process (as `uvicorn app.main:app` does by default): each process runs its own checker.
+  Quotes can be delayed by about 15 minutes, and nothing is checked while the API is stopped.
 
 **Admin Predictor** (`/admin/predictor`, admin sign-in required, never shown on the public site):
 
@@ -274,8 +361,23 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET/POST/PATCH/DELETE | `/api/admin/market/watchlist[/{id}]` | Market dashboard watchlist |
 | POST | `/api/admin/market/refresh` | Fetch and save recent prices for the watchlist and benchmarks |
 | GET | `/api/admin/market/quotes?tickers=`, `/history/{ticker}?period=` | Live quotes, chart prices |
+| GET | `/api/admin/market/indicators/{ticker}?period=1y` | Daily bars with SMA, Bollinger, RSI, MACD and ATR, plus a reading of each |
 | GET | `/api/admin/market/analytics` | Returns, volatility, drawdowns, correlations (DuckDB); Sharpe, Sortino, beta, win rate, CAGR (QuantStats) |
 | GET | `/api/admin/market/scores` | Opportunity scores; saves the day's first snapshot per stock |
 | PUT | `/api/admin/market/scores/weights` | Change the factor weights (0–100 each), returns the new scores |
+| GET, POST | `/api/admin/portfolios` | List with headline numbers; create (paper needs `starting_cash`) |
+| GET, PATCH, DELETE | `/api/admin/portfolios/{id}` | Holdings, gains, history and ledger; rename; delete |
+| POST | `/api/admin/portfolios/{id}/transactions` | Add a ledger entry (checked against the whole ledger) |
+| DELETE | `/api/admin/portfolios/{id}/transactions/{tid}` | Remove an entry (tracked only, and only if later entries still hold) |
+| POST | `/api/admin/portfolios/{id}/trade` | Paper buy or sell at the live price |
+| POST | `/api/admin/portfolios/{id}/refresh` | Fetch recent prices for its stocks and USD/CAD |
+| GET | `/api/admin/portfolios/{id}/risk` | Value at risk, risk contributions, stress tests and what-ifs |
+| GET | `/api/admin/portfolios/{id}/size?ticker=&risk_pct=&max_pct=&atr_mult=&entry=&stop=` | Position size for a stop |
+| POST, DELETE | `/api/admin/portfolios/{id}/orders[/{oid}]` | Paper limit or stop order; cancel an open one |
+| GET, POST, PATCH, DELETE | `/api/admin/alerts[/{id}]` | Price alerts |
+| POST, GET | `/api/admin/alerts/check`, `/api/admin/alerts/status` | Check orders and alerts now; the background checker's state |
+| GET, POST | `/api/admin/notifications`, `/api/admin/notifications/read` | Notifications with the unread count; mark read |
+| GET, POST | `/api/admin/market/overview`, `/api/admin/market/overview/refresh` | Market overview: indexes, sectors, every stock |
+| GET | `/api/admin/market/stock/{ticker}`, `/stock/{ticker}/profile` | One stock's page; company details |
 | GET | `/api/admin/market/export.zip` | Research data as Parquet files (DuckDB) |
 | GET | `/api/admin/market/report/{ticker}` | Full QuantStats report vs SPY (HTML) |

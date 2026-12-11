@@ -82,7 +82,7 @@ export interface TickerStats {
   lastDay: string;
   lastClose: number;
   savedDays: number;
-  returns: { '1w': number | null; '1m': number | null; '3m': number | null; ytd: number | null; '1y': number | null };
+  returns: { '1d': number | null; '1w': number | null; '1m': number | null; '3m': number | null; ytd: number | null; '1y': number | null };
   /** Annualized, from daily returns over the last 3 months. */
   volatility3m: number | null;
   high52w: number | null;
@@ -170,3 +170,148 @@ export interface ScoresResponse {
   scores: ScoreRow[];
   snapshotsAdded: number;
 }
+
+/** A daily bar with technical indicators (null while an indicator is still warming up). */
+export interface IndicatorPoint {
+  date: string;
+  open?: number;
+  high?: number;
+  low?: number;
+  close: number;
+  volume?: number;
+  sma20: number | null;
+  sma50: number | null;
+  sma200: number | null;
+  bbUpper: number | null;
+  bbLower: number | null;
+  rsi: number | null;
+  macd: number | null;
+  macdSignal: number | null;
+  macdHist: number | null;
+  atr: number | null;
+}
+
+/** A plain-language reading of one indicator on the latest day. */
+export interface IndicatorReading {
+  key: 'trend' | 'rsi' | 'macd' | 'bollinger' | 'atr';
+  label: string;
+  value: number;
+  unit: 'pct' | 'index' | 'price' | 'ratio';
+  valueLabel?: string;
+  text: string;
+  tone: 'up' | 'down' | 'neutral';
+}
+
+export interface IndicatorHistory {
+  ticker: string;
+  period: string;
+  source: string;
+  stale: boolean;
+  points: IndicatorPoint[];
+  readings: IndicatorReading[];
+}
+
+// ---------- market overview ----------
+export type ReturnWindow = '1d' | '1w' | '1m' | '3m' | 'ytd' | '1y';
+export type Returns = Record<ReturnWindow, number | null>;
+export type Region = 'US' | 'CA';
+
+export interface OverviewSector {
+  key: string;
+  label: string;
+  /** US sector fund, and the Canadian one where it exists. */
+  us: string;
+  ca: string | null;
+}
+
+export interface OverviewRow {
+  ticker: string;
+  name: string | null;
+  kind: 'index' | 'sector' | 'stock';
+  sector: string | null;
+  region: Region;
+  currency: 'USD' | 'CAD';
+  watched: boolean;
+  inUniverse: boolean;
+  lastDay: string;
+  lastClose: number;
+  returns: Returns;
+  high52w: number | null;
+  low52w: number | null;
+  fromHigh: number | null;
+  /** About a month of closes. */
+  spark: number[];
+}
+
+export interface MarketOverview {
+  /** The newest saved close across the overview. */
+  asOf: string | null;
+  refreshedAt: string | null;
+  /** True when the last refresh was long enough ago that another is worth doing. */
+  due: boolean;
+  sectors: OverviewSector[];
+  rows: OverviewRow[];
+  /** Tickers with no saved prices yet. */
+  missing: string[];
+  failed?: { ticker: string; error: string }[];
+  newDays?: number;
+}
+
+// ---------- one stock ----------
+export interface StockProfile {
+  ticker: string;
+  name: string;
+  type: string | null;
+  sector: string | null;
+  industry: string | null;
+  exchange: string | null;
+  country: string | null;
+  currency: string | null;
+  website: string | null;
+  summary: string | null;
+  employees: number | null;
+  marketCap: number | null;
+  trailingPE: number | null;
+  forwardPE: number | null;
+  /** Trailing 12-month dividends over the price, as a fraction. */
+  dividendYield: number | null;
+  beta: number | null;
+  averageVolume: number | null;
+}
+
+export interface StockPeer {
+  ticker: string;
+  name: string;
+  fund: boolean;
+  returns: Returns | null;
+}
+
+export interface StockDetail {
+  ticker: string;
+  name: string | null;
+  kind: 'index' | 'sector' | 'stock' | null;
+  region: Region;
+  currency: 'USD' | 'CAD';
+  sector: { key: string; label: string } | null;
+  saved: SavedCoverage | null;
+  /** Set when fresh prices couldn't be fetched, so saved ones are shown. */
+  fetchError: string | null;
+  watch: { id: number; note: string; added_at: string } | null;
+  stats: (Omit<TickerStats, 'benchmark' | 'risk' | 'returns'> & { returns: Returns }) | null;
+  risk: RiskStats | null;
+  betaBenchmark: string | null;
+  score: Omit<ScoresResponse, 'scores' | 'snapshotsAdded'> & { row: ScoreRow };
+  scoreHistory: { day: string; score: number; close: number }[];
+  latestRun: LatestRun | null;
+  trackRecord: TrackRecord;
+  portfolios: { id: number; name: string; kind: 'tracked' | 'paper' }[];
+  peers: StockPeer[];
+}
+
+export const BAND_LABEL: Record<ScoreBand, string> = { strong: 'Strong', mixed: 'Mixed', weak: 'Weak' };
+
+export const VERDICT_LABEL: Record<'good' | 'warn' | 'bad', string> = {
+  good: 'Edge confirmed',
+  warn: 'Weak edge',
+  bad: 'No edge',
+};

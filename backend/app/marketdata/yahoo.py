@@ -18,6 +18,16 @@ from .base import MarketDataError, TTLCache, normalize_index, validate_ticker
 PRICE_TTL = 15 * 60            # daily history: 15 minutes
 QUOTE_TTL = 30                 # live quote: 30 seconds
 EARNINGS_TTL = 12 * 60 * 60
+PROFILE_TTL = 6 * 60 * 60
+SUMMARY_CHARS = 900
+
+
+def _clean_num(value) -> float | None:
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    return value if np.isfinite(value) else None
 
 
 def _yf():
@@ -90,6 +100,36 @@ class YahooProvider:
             }
 
         return self.cache.get(("quote", ticker), QUOTE_TTL, fetch)
+
+    def profile(self, ticker: str) -> dict:
+        """Company or fund details from Yahoo's quote summary (slow, so cached for hours)."""
+        ticker = validate_ticker(ticker)
+
+        def fetch():
+            try:
+                info = _yf().Ticker(ticker).info or {}
+            except Exception as exc:
+                raise MarketDataError(f"Yahoo Finance has no profile for {ticker} right now ({exc}).") from exc
+            name = info.get("longName") or info.get("shortName")
+            if not name:
+                raise MarketDataError(f"Yahoo Finance didn't return company details for {ticker}. It may be busy: try again later.")
+            summary = (info.get("longBusinessSummary") or "").strip()
+            if len(summary) > SUMMARY_CHARS:
+                summary = summary[:SUMMARY_CHARS].rsplit(" ", 1)[0] + "…"
+            dy = _clean_num(info.get("trailingAnnualDividendYield"))      # a fraction, unlike dividendYield
+            return {
+                "ticker": ticker, "name": name, "type": (info.get("quoteType") or "").lower() or None,
+                "sector": info.get("sector") or info.get("category"), "industry": info.get("industry"),
+                "exchange": info.get("fullExchangeName") or info.get("exchange"), "country": info.get("country"),
+                "currency": info.get("currency"), "website": info.get("website"), "summary": summary or None,
+                "employees": _clean_num(info.get("fullTimeEmployees")),
+                "marketCap": _clean_num(info.get("marketCap") or info.get("totalAssets")),
+                "trailingPE": _clean_num(info.get("trailingPE")), "forwardPE": _clean_num(info.get("forwardPE")),
+                "dividendYield": dy, "beta": _clean_num(info.get("beta") or info.get("beta3Year")),
+                "averageVolume": _clean_num(info.get("averageVolume")),
+            }
+
+        return self.cache.get(("profile", ticker), PROFILE_TTL, fetch)
 
     def earnings_surprises(self, ticker: str) -> pd.Series:
         """

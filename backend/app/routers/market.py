@@ -3,17 +3,22 @@ Admin market dashboard API: the watchlist of stocks being watched and assessed, 
 history, live quotes, and the latest forecast for each stock. Admin sign-in required.
 
   GET    /api/admin/market/watchlist             watchlist + benchmarks from saved data (no network)
-  POST   /api/admin/market/watchlist             add a ticker (checks it has prices, saves a year)
+  POST   /api/admin/market/watchlist             add a ticker (checks it has prices, saves two years)
   PATCH  /api/admin/market/watchlist/{id}        edit the note
   DELETE /api/admin/market/watchlist/{id}        stop watching (saved prices and forecasts stay)
   POST   /api/admin/market/refresh               fetch recent prices for every watched ticker
   GET    /api/admin/market/quotes?tickers=A,B    live quotes (cached 30 s by the provider)
   GET    /api/admin/market/history/{ticker}      daily bars for a chart (saved as they're fetched)
+  GET    /api/admin/market/indicators/{ticker}   daily bars with technical indicators, and a reading of each
   GET    /api/admin/market/analytics             returns, volatility, drawdowns, correlations (DuckDB)
   GET    /api/admin/market/export.zip            research data as Parquet files (DuckDB)
   GET    /api/admin/market/scores                opportunity scores (saves the day's first snapshot)
   PUT    /api/admin/market/scores/weights        change the factor weights
   GET    /api/admin/market/report/{ticker}       full QuantStats report vs the first benchmark (HTML)
+  GET    /api/admin/market/overview              indexes, sectors and large US/Canadian stocks (saved prices)
+  POST   /api/admin/market/overview/refresh      fetch recent prices for the overview, then return it
+  GET    /api/admin/market/stock/{ticker}        everything about one stock: stats, risk, score, forecasts
+  GET    /api/admin/market/stock/{ticker}/profile  what the company or fund is (from the provider)
 """
 from __future__ import annotations
 
@@ -30,10 +35,11 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import get_db
 from ..marketdata import MarketDataError, get_provider, market_data, validate_ticker
-from ..models import PredictionRun, WatchlistItem, now
+from ..models import Portfolio, PortfolioTransaction, PredictionRun, ScoreSnapshot, WatchlistItem, now
 from ..predictor import service
 from ..research.export import export_zip
-from ..research import scoring
+from ..research import indicators, overview as market_overview, scoring
+from ..research.universe import BY_TICKER, SECTOR_BY_KEY, STOCKS, region_of
 from ..research.quant import CSP as REPORT_CSP, ReportError, risk_metrics, tearsheet_html
 from ..research.stats import market_stats
 from ..security import require_admin
@@ -123,17 +129,6 @@ def _get_item(db: Session, item_id: int) -> WatchlistItem:
     return item
 
 
-def _refresh_period(saved: dict | None) -> str:
-    """Shortest period that reaches back past the last saved day, so refreshes leave no gaps."""
-    if not saved or saved["days"] < 200:
-        return "1y"
-    behind = (date.today() - saved["last"]).days
-    for period, days in (("1mo", 25), ("3mo", 85), ("6mo", 175)):
-        if behind <= days:
-            return period
-    return "1y"
-
-
 def _benchmarks() -> list[str]:
     out = []
     for t in settings.market_benchmarks:
@@ -169,7 +164,7 @@ def add_to_watchlist(body: WatchlistIn, db: Session = Depends(get_db)):
         raise HTTPException(409, f"{ticker} is already on the watchlist.")
     md = market_data(db)
     try:
-        md.history(ticker, "1y")       # checks the symbol has prices, and saves a year of them
+        md.history(ticker, "2y")       # checks the symbol has prices, and saves two years (a full 1-year return)
     except MarketDataError as exc:
         raise HTTPException(404 if "No price data" in str(exc) else 502, str(exc)) from exc
     item = WatchlistItem(ticker=ticker, note=body.note.strip())
@@ -199,28 +194,9 @@ def remove_from_watchlist(item_id: int, db: Session = Depends(get_db)):
 @router.post("/refresh")
 def refresh(db: Session = Depends(get_db)):
     """Fetch recent bars for every watched ticker and benchmark, in parallel, and save them."""
-    md = market_data(db)
-    tickers = list(dict.fromkeys([i.ticker for i in db.scalars(select(WatchlistItem))] + _benchmarks()))
-    coverage = md.coverage(tickers)
-    periods = {t: _refresh_period(coverage.get(t)) for t in tickers}
-
-    def fetch(ticker: str):
-        try:
-            return ticker, md.provider.history(ticker, periods[ticker]), None
-        except MarketDataError as exc:
-            return ticker, None, str(exc)
-
-    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        results = list(pool.map(fetch, tickers))
-    refreshed, failed, added = [], [], 0
-    for ticker, frame, error in results:     # the session is used on this thread only
-        if error:
-            failed.append({"ticker": ticker, "error": error})
-        else:
-            added += md.save(ticker, frame)
-            refreshed.append(ticker)
-    return {"refreshed": refreshed, "newDays": added, "failed": failed,
-            "at": now().isoformat(timespec="seconds")}
+    tickers = [i.ticker for i in db.scalars(select(WatchlistItem))] + _benchmarks()
+    result = market_data(db).refresh(tickers, WORKERS)
+    return {**result, "at": now().isoformat(timespec="seconds")}
 
 
 @router.get("/quotes")
@@ -309,6 +285,26 @@ def report(ticker: str, db: Session = Depends(get_db)):
     return HTMLResponse(html, headers=headers)
 
 
+INDICATOR_PERIODS = {"3mo": 63, "6mo": 126, "1y": 252, "2y": 504}
+
+
+@router.get("/indicators/{ticker}")
+def ticker_indicators(ticker: str, period: str = Query("1y"), db: Session = Depends(get_db)):
+    """Bars for the period plus indicators, computed over a year more so the 200-day average is ready."""
+    if period not in INDICATOR_PERIODS:
+        raise HTTPException(400, f"period must be one of {', '.join(INDICATOR_PERIODS)}")
+    fetch = "3y" if period == "2y" else "2y"
+    try:
+        h = market_data(db).history(ticker, fetch)
+    except MarketDataError as exc:
+        raise HTTPException(404 if "No price data" in str(exc) else 502, str(exc)) from exc
+    frame = h.frame.dropna(subset=["Close"])
+    ind = indicators.compute(frame)
+    return {"ticker": validate_ticker(ticker), "period": period, "source": h.source, "stale": h.stale,
+            "points": indicators.series(frame, ind, INDICATOR_PERIODS[period]),
+            "readings": indicators.readings(frame, ind) if len(frame) else []}
+
+
 @router.get("/history/{ticker}")
 def history(ticker: str, period: str = Query("1y"), db: Session = Depends(get_db)):
     if period not in CHART_PERIODS:
@@ -326,3 +322,105 @@ def history(ticker: str, period: str = Query("1y"), db: Session = Depends(get_db
         points.append(point)
     return {"ticker": validate_ticker(ticker), "period": period, "source": h.source, "stale": h.stale,
             "points": points}
+
+
+# ---------- overview ----------
+def _watched(db: Session) -> list[str]:
+    return [i.ticker for i in db.scalars(select(WatchlistItem).order_by(WatchlistItem.added_at, WatchlistItem.id))]
+
+
+@router.get("/overview")
+def overview(db: Session = Depends(get_db)):
+    """From saved prices only; `due` says when a refresh is worth asking for."""
+    return market_overview.build(db, _watched(db))
+
+
+@router.post("/overview/refresh")
+def refresh_overview(db: Session = Depends(get_db)):
+    watched = _watched(db)
+    result = market_overview.refresh(market_data(db), watched)
+    return {**market_overview.build(db, watched), "failed": result["failed"], "newDays": result["newDays"]}
+
+
+# ---------- one stock ----------
+STOCK_MIN_DAYS = 260          # enough for the 200-day average and a year of returns
+STOCK_MAX_AGE = 3             # days since the last saved close before fetching again
+SCORE_HISTORY = 250
+
+
+def _ticker_or_400(ticker: str) -> str:
+    try:
+        return validate_ticker(ticker)
+    except MarketDataError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.get("/stock/{ticker}")
+def stock(ticker: str, db: Session = Depends(get_db)):
+    """
+    One stock in full, from saved prices: fetches two years first when too few are saved or
+    they're out of date (and carries on with saved prices if the provider fails).
+    """
+    t = _ticker_or_400(ticker)
+    md = market_data(db)
+    cov = md.coverage([t]).get(t)
+    fetch_error = None
+    if not cov or cov["days"] < STOCK_MIN_DAYS or (date.today() - cov["last"]).days > STOCK_MAX_AGE:
+        try:
+            md.history(t, "2y", fallback=False)
+        except MarketDataError as exc:
+            if not cov:
+                raise HTTPException(404 if "No price data" in str(exc) or "valid ticker" in str(exc) else 502,
+                                    str(exc)) from exc
+            fetch_error = str(exc)
+    cov = md.coverage([t]).get(t)
+
+    benchmarks = _benchmarks()
+    beta_vs = next((b for b in benchmarks if b != t), None)
+    stats = market_stats(db, [t], correlation=False)["stats"]
+    risk = risk_metrics(db, [t], beta_vs).get(t)
+    scores = scoring.compute(db, [t])
+    snapshots = db.scalars(select(ScoreSnapshot).where(ScoreSnapshot.ticker == t)
+                           .order_by(ScoreSnapshot.day.desc()).limit(SCORE_HISTORY)).all()
+    item = db.scalar(select(WatchlistItem).where(WatchlistItem.ticker == t))
+    held = db.execute(select(Portfolio.id, Portfolio.name, Portfolio.kind).join(PortfolioTransaction)
+                      .where(PortfolioTransaction.ticker == t).distinct().order_by(Portfolio.name)).all()
+
+    member = BY_TICKER.get(t)
+    region = member.region if member else region_of(t)
+    sector = SECTOR_BY_KEY.get(member.sector) if member and member.sector else None
+    peer_list = [m for m in STOCKS if sector and m.sector == sector.key and m.ticker != t]
+    peer_funds = [f for f in ((sector.us, sector.ca) if sector else ()) if f and f != t]
+    peer_stats = {s["ticker"]: s for s in market_stats(db, [m.ticker for m in peer_list] + peer_funds,
+                                                       correlation=False)["stats"]}
+    peers = [{"ticker": f, "name": f"{sector.label} sector ({'Canada' if f.endswith('.TO') else 'US'})", "fund": True}
+             for f in peer_funds] + [{"ticker": m.ticker, "name": m.name, "fund": False} for m in peer_list]
+    for p in peers:
+        s = peer_stats.get(p["ticker"])
+        p["returns"] = s["returns"] if s else None
+
+    return {
+        "ticker": t, "name": member.name if member else None, "kind": member.kind if member else None,
+        "region": region, "currency": "CAD" if region == "CA" else "USD",
+        "sector": {"key": sector.key, "label": sector.label} if sector else None,
+        "saved": {"days": cov["days"], "first": cov["first"], "last": cov["last"]} if cov else None,
+        "fetchError": fetch_error,
+        "watch": {"id": item.id, "note": item.note, "added_at": item.added_at} if item else None,
+        "stats": stats[0] if stats else None,
+        "risk": risk, "betaBenchmark": beta_vs,
+        "score": {k: v for k, v in scores.items() if k != "scores"} | {"row": scores["scores"][0]},
+        "scoreHistory": [{"day": s.day, "score": s.score, "close": s.close} for s in reversed(snapshots)],
+        "latestRun": _run_brief(_latest_runs(db, [t]).get(t)),
+        "trackRecord": _records(db, [t])[t],
+        "portfolios": [{"id": i, "name": n, "kind": k} for i, n, k in held],
+        "peers": peers,
+    }
+
+
+@router.get("/stock/{ticker}/profile")
+def stock_profile(ticker: str):
+    t = _ticker_or_400(ticker)
+    try:
+        return get_provider().profile(t)
+    except MarketDataError as exc:
+        raise HTTPException(404, str(exc)) from exc

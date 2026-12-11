@@ -1,0 +1,284 @@
+<a routerLink="/admin/portfolios" class="back">← All portfolios</a>
+
+@if (p(); as p) {
+  @let b = p.baseCurrency;
+  <div class="head">
+    <div>
+      <h1>{{ p.name }}</h1>
+      <p class="soft meta">
+        <span class="pill" [class.paper]="paper()">{{ paper() ? 'Paper' : 'Tracked' }}</span>
+        Reported in {{ b === 'CAD' ? 'Canadian' : 'US' }} dollars
+        @if (p.pricesAsOf) { · prices as of the {{ p.pricesAsOf }} close }
+        @if (p.fxRate) { · US$1 = {{ money(p.fxRate.usdcad, 'CAD', false, 4) }} }
+      </p>
+    </div>
+    <div class="head-actions">
+      <button class="btn line sm" type="button" (click)="refresh()" [disabled]="refreshing()">{{ refreshing() ? 'Refreshing…' : 'Refresh prices' }}</button>
+      <button class="btn danger sm" type="button" (click)="deletePortfolio()">Delete</button>
+    </div>
+  </div>
+
+  @if (message()) { <p class="note" role="status">{{ message() }}</p> }
+  @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
+  @if (p.error) { <p class="err" role="alert">{{ p.error }}</p> }
+
+  @if (p.summary; as s) {
+    <section class="tiles" aria-label="Summary">
+      <div class="tile main">
+        <span class="t-label">Value</span>
+        <span class="t-value">{{ money(s.totalValue, b) }}</span>
+        <span class="t-sub">{{ money(s.investedValue, b) }} invested · {{ money(s.cashValue, b) }} cash</span>
+      </div>
+      <div class="tile" title="Value less deposits and plus withdrawals: what the portfolio has made overall">
+        <span class="t-label">Gain</span>
+        <span class="t-value" [class.up]="s.gain > 0" [class.down]="s.gain < 0">{{ money(s.gain, b, true) }}</span>
+        <span class="t-sub">{{ s.gainPct !== null ? pct(s.gainPct, true) + ' on ' : 'on ' }}{{ money(s.netDeposits, b) }} put in</span>
+      </div>
+      <div class="tile" title="Change from the previous close to the latest, on the shares held now">
+        <span class="t-label">Today</span>
+        <span class="t-value" [class.up]="s.dayChange > 0" [class.down]="s.dayChange < 0">{{ money(s.dayChange, b, true) }}</span>
+        <span class="t-sub">latest close vs the one before</span>
+      </div>
+      <div class="tile" title="Gain on the shares held now, against what they cost (in {{ b }} at each purchase's exchange rate)">
+        <span class="t-label">Unrealized</span>
+        <span class="t-value" [class.up]="s.unrealized > 0" [class.down]="s.unrealized < 0">{{ money(s.unrealized, b, true) }}</span>
+        <span class="t-sub">on holdings, at average cost</span>
+      </div>
+      <div class="tile">
+        <span class="t-label">Realized + dividends</span>
+        <span class="t-value" [class.up]="realizedAndDividends() > 0" [class.down]="realizedAndDividends() < 0">{{ money(realizedAndDividends(), b, true) }}</span>
+        <span class="t-sub">{{ money(s.realized, b, true) }} sales · {{ money(s.dividends, b) }} dividends · {{ money(s.fees, b) }} fees</span>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="hist-h">
+      <h2 id="hist-h">Value over time</h2>
+      <app-portfolio-chart [points]="p.history" [currency]="b" />
+      <p class="note">Past values use dividend-adjusted closes, so they read slightly low before each dividend; the latest value is exact.
+        If a stock has split since you bought it, enter the trade in post-split shares and price.</p>
+    </section>
+
+    <section class="block" aria-labelledby="hold-h">
+      <h2 id="hold-h">Holdings</h2>
+      @if (p.holdings.length) {
+        <div class="scroll">
+          <table class="stack">
+            <thead>
+              <tr><th>Stock</th><th class="num">Shares</th><th class="num">Avg cost</th><th class="num">Price</th>
+                <th class="num">Value ({{ b }})</th><th class="num">Gain ({{ b }})</th><th class="num">Weight</th></tr>
+            </thead>
+            <tbody>
+              @for (h of p.holdings; track h.ticker) {
+                <tr>
+                  <td data-l="Stock"><span><b>{{ h.ticker }}</b><span class="soft ccy">{{ h.currency }}</span></span></td>
+                  <td class="num" data-l="Shares">{{ quantity(h.quantity) }}</td>
+                  <td class="num" data-l="Avg cost">{{ money(h.averageCost, h.currency) }}</td>
+                  <td class="num" data-l="Price">{{ money(h.price, h.currency) }}</td>
+                  <td class="num" data-l="Value"><b>{{ money(h.marketValueBase, b) }}</b></td>
+                  <td class="num" data-l="Gain">
+                    <span [class.up]="(h.unrealizedBase ?? 0) > 0" [class.down]="(h.unrealizedBase ?? 0) < 0">{{ money(h.unrealizedBase, b, true) }}</span>
+                    <span class="sub soft">{{ pct(h.unrealizedPct, true) }}</span>
+                  </td>
+                  <td class="num" data-l="Weight">
+                    <span class="weight"><span class="wbar"><span [style.width.%]="(h.weight ?? 0) * 100"></span></span>{{ pct(h.weight, false, 0) }}</span>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <p class="note">No holdings yet.</p>
+      }
+      <div class="cash-line">
+        <span><b>Cash</b></span>
+        @for (c of p.cash; track c.currency) {
+          <span [class.down]="c.amount < -0.005">{{ money(c.amount, c.currency) }}@if (c.currency !== b) { <span class="soft"> ({{ money(c.amountBase, b) }})</span> }</span>
+        }
+        @if (p.byCurrency.length > 1) {
+          <span class="soft">· Exposure:
+            @for (x of p.byCurrency; track x.currency; let last = $last) { {{ x.currency }} {{ pct(x.weight, false, 0) }}@if (!last) {, } }
+          </span>
+        }
+      </div>
+      @if (!paper() && negativeCash()) {
+        <p class="note">Cash below zero means buys aren't covered by deposits yet. Add a deposit if you want cash tracked.</p>
+      }
+    </section>
+  }
+
+  @if (!p.error) {
+    <app-portfolio-risk [portfolioId]="p.id" [base]="p.baseCurrency" [paper]="paper()" [stamp]="p.transactions.length"
+                        (useSize)="useSize($event)" />
+  }
+
+  <section class="panel forms">
+    @if (paper()) {
+      <h2>Trade</h2>
+      <form class="trade" (ngSubmit)="submitTrade()">
+        <div class="side" role="radiogroup" aria-label="Buy or sell">
+          <label [class.on]="side === 'buy'"><input type="radio" name="side" value="buy" [(ngModel)]="side" /> Buy</label>
+          <label [class.on]="side === 'sell'"><input type="radio" name="side" value="sell" [(ngModel)]="side" /> Sell</label>
+        </div>
+        <div><label for="t-ticker">Stock</label>
+          <input id="t-ticker" name="ticker" maxlength="15" autocomplete="off" required placeholder="e.g. AAPL or SHOP.TO"
+                 [(ngModel)]="tradeTicker" [attr.list]="side === 'sell' ? 'held' : null" /></div>
+        <div><label for="t-qty">Shares</label>
+          <input id="t-qty" name="qty" type="number" min="0" step="any" required [(ngModel)]="tradeQty" /></div>
+        <div><label for="t-type">Order</label>
+          <select id="t-type" name="type" [(ngModel)]="orderType">
+            <option value="market">At the live price</option>
+            <option value="limit">Limit</option>
+            <option value="stop">Stop</option>
+          </select></div>
+        @if (orderType !== 'market') {
+          <div><label for="t-price">{{ orderType === 'limit' ? 'Limit' : 'Stop' }} price ({{ listingCurrency(tradeTicker) }})</label>
+            <input id="t-price" name="price" type="number" min="0" step="any" required [(ngModel)]="orderPrice" /></div>
+          <div><label for="t-exp">Good for</label>
+            <select id="t-exp" name="expiry" [(ngModel)]="expiry">
+              <option value="gtc">Until cancelled</option>
+              <option value="today">Today only</option>
+              <option value="date">Until a date</option>
+            </select></div>
+          @if (expiry === 'date') {
+            <div><label for="t-expd">Last day</label>
+              <input id="t-expd" name="expiryDate" type="date" required [min]="today" [(ngModel)]="expiryDate" /></div>
+          }
+        }
+        <button class="btn ink sm" type="submit"
+                [disabled]="busy() || !tradeTicker.trim() || !tradeQty || (orderType !== 'market' && !orderPrice)">
+          {{ busy() ? 'Placing…' : orderType === 'market' ? (side === 'buy' ? 'Buy at live price' : 'Sell at live price') : 'Place ' + orderType + ' order' }}</button>
+        <datalist id="held">@for (t of heldTickers(); track t) { <option [value]="t"></option> }</datalist>
+      </form>
+      @if (orderType === 'market') {
+        <p class="note">Fills the whole order at the latest live price, with no fee. Buying a
+          {{ b === 'CAD' ? 'US' : 'Canadian' }} stock converts any {{ b === 'CAD' ? 'US' : 'Canadian' }} cash shortfall from your
+          {{ b === 'CAD' ? 'Canadian' : 'US' }} cash at today's rate first. Trades are permanent.</p>
+      } @else {
+        <p class="note">{{ orderHint() }} Checked against live prices every few minutes while the API runs, then filled whole at the
+          price seen then, which can be worse than your price if it gaps. Cash is checked when it fills, not now.</p>
+      }
+      @if (formError()) { <p class="err" role="alert">{{ formError() }}</p> }
+
+      @if (p.orders.open.length || p.orders.recent.length) {
+        <h3>Orders</h3>
+        <div class="scroll">
+          <table class="stack orders">
+            <thead><tr><th>Order</th><th>Condition</th><th class="num">Live price</th><th>Good for</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              @for (o of p.orders.open; track o.id) {
+                <tr>
+                  <td data-l="Order"><b>{{ o.side === 'buy' ? 'Buy' : 'Sell' }} {{ quantity(o.quantity) }} {{ o.ticker }}</b></td>
+                  <td data-l="Condition">{{ orderPhrase(o) }}</td>
+                  <td class="num" data-l="Live price"><span>{{ money(o.lastPrice, o.currency) }}
+                    @if (orderDistance(o) !== null) { <span class="sub soft">{{ pct(orderDistance(o), true) }} away</span> }</span></td>
+                  <td data-l="Good for">{{ o.expiresOn ? (o.expiresOn === today ? 'Today' : 'Until ' + o.expiresOn) : 'Until cancelled' }}</td>
+                  <td data-l="Status"><span class="pill on">Open</span></td>
+                  <td data-l="Actions" class="num"><button class="btn line sm" type="button" (click)="cancelOrder(o)">Cancel</button></td>
+                </tr>
+              }
+              @for (o of p.orders.recent; track o.id) {
+                <tr class="closed">
+                  <td data-l="Order">{{ o.side === 'buy' ? 'Buy' : 'Sell' }} {{ quantity(o.quantity) }} {{ o.ticker }}</td>
+                  <td data-l="Condition">{{ orderPhrase(o) }}</td>
+                  <td class="num" data-l="Filled at">@if (o.fillPrice !== null) { <span>{{ money(o.fillPrice, o.currency) }}<span class="sub soft">fill price</span></span> } @else { – }</td>
+                  <td data-l="Closed">{{ o.closedAt ? 'Closed ' + o.closedAt.slice(0, 10) : '' }}</td>
+                  <td data-l="Status"><span><span class="pill" [class.filled]="o.status === 'filled'" [class.bad]="o.status === 'rejected'">{{ statusLabel[o.status] }}</span>
+                    @if (o.message) { <span class="sub soft">{{ o.message }}</span> }</span></td>
+                  <td></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+      <h3>Add or take out cash</h3>
+    } @else {
+      <h2>Add an entry</h2>
+    }
+
+    <form class="entry" (ngSubmit)="addEntry()">
+      <div class="kinds" role="radiogroup" aria-label="Entry type">
+        @for (k of entryKinds(); track k) {
+          <label [class.on]="entry.kind === k"><input type="radio" name="kind" [value]="k" [ngModel]="entry.kind" (ngModelChange)="setKind($event)" /> {{ kindLabel[k] }}</label>
+        }
+      </div>
+      <div class="fields">
+        @if (!paper()) {
+          <div><label for="e-day">Date</label><input id="e-day" name="day" type="date" required [(ngModel)]="entry.day" /></div>
+        }
+        @switch (entry.kind) {
+          @case ('buy') { <ng-container *ngTemplateOutlet="tradeFields" /> }
+          @case ('sell') { <ng-container *ngTemplateOutlet="tradeFields" /> }
+          @case ('exchange') {
+            <div><label for="e-from">From</label>
+              <select id="e-from" name="from" [(ngModel)]="entry.currency"><option value="CAD">CAD</option><option value="USD">USD</option></select></div>
+            <div><label for="e-amt">Amount paid ({{ entry.currency }})</label>
+              <input id="e-amt" name="amount" type="number" min="0" step="any" required [(ngModel)]="entry.amount" /></div>
+            <div><label for="e-recv">Received ({{ other(entry.currency!) }})</label>
+              <input id="e-recv" name="received" type="number" min="0" step="any" required [(ngModel)]="entry.quantity" /></div>
+          }
+          @default {
+            <div><label for="e-ccy">Currency</label>
+              <select id="e-ccy" name="ccy" [(ngModel)]="entry.currency"><option value="CAD">CAD</option><option value="USD">USD</option></select></div>
+            <div><label for="e-amount">Amount</label>
+              <input id="e-amount" name="amount" type="number" min="0" step="any" required [(ngModel)]="entry.amount" /></div>
+            @if (entry.kind === 'dividend') {
+              <div><label for="e-dt">From stock (optional)</label>
+                <input id="e-dt" name="dticker" maxlength="15" [(ngModel)]="entry.ticker" list="held" /></div>
+            }
+          }
+        }
+        @if (!paper()) {
+          <div class="grow"><label for="e-note">Note (optional)</label><input id="e-note" name="note" maxlength="300" [(ngModel)]="entry.note" /></div>
+        }
+      </div>
+      <ng-template #tradeFields>
+        <div><label for="e-ticker">Stock</label>
+          <input id="e-ticker" name="ticker" maxlength="15" autocomplete="off" required placeholder="e.g. AAPL or SHOP.TO"
+                 [(ngModel)]="entry.ticker" [attr.list]="entry.kind === 'sell' ? 'held' : null" /></div>
+        <div><label for="e-qty">Shares</label><input id="e-qty" name="qty" type="number" min="0" step="any" required [(ngModel)]="entry.quantity" /></div>
+        <div><label for="e-price">Price per share ({{ listingCurrency(entry.ticker) }})</label>
+          <input id="e-price" name="price" type="number" min="0" step="any" required [(ngModel)]="entry.price" /></div>
+        <div><label for="e-fee">Fee</label><input id="e-fee" name="fee" type="number" min="0" step="any" [(ngModel)]="entry.fee" /></div>
+      </ng-template>
+      <button class="btn ink sm" type="submit" [disabled]="busy()">{{ busy() ? 'Saving…' : 'Add ' + kindLabel[entry.kind].toLowerCase() }}</button>
+      @if (!paper() && formError()) { <p class="err" role="alert">{{ formError() }}</p> }
+    </form>
+    @if (!paper()) {
+      <p class="note">Each entry is checked against the whole ledger: you can't sell shares you didn't hold on that date.
+        US amounts count in {{ b }} at that day's exchange rate.</p>
+    }
+  </section>
+
+  <section class="block" aria-labelledby="ledger-h">
+    <h2 id="ledger-h">Ledger</h2>
+    @if (p.transactions.length) {
+      <div class="scroll">
+        <table class="stack ledger">
+          <thead><tr><th>Date</th><th>Type</th><th>Details</th><th class="num">Cash</th><th>Note</th>@if (!paper()) { <th><span class="sr-only">Actions</span></th> }</tr></thead>
+          <tbody>
+            @for (t of p.transactions; track t.id) {
+              <tr>
+                <td data-l="Date" class="nowrap">{{ t.day }}</td>
+                <td data-l="Type"><span class="kind k-{{ t.kind }}">{{ kindLabel[t.kind] }}</span></td>
+                <td data-l="Details">{{ describe(t) }}</td>
+                <td class="num" data-l="Cash">{{ cashText(t) }}</td>
+                <td data-l="Note" class="soft">{{ t.note }}</td>
+                @if (!paper()) {
+                  <td class="actions"><button class="btn line sm" type="button" (click)="removeEntry(t)" [attr.aria-label]="'Remove ' + kindLabel[t.kind] + ' on ' + t.day">Remove</button></td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p class="note">Nothing yet. Start with a deposit, or add your first buy.</p>
+    }
+  </section>
+} @else if (loading()) {
+  <p class="note">Loading…</p>
+} @else {
+  @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
+}

@@ -1,4 +1,5 @@
 <div class="market chart-theme">
+  <app-market-nav />
   <div class="head">
     <div>
       <h1>Market</h1>
@@ -60,9 +61,8 @@
       </thead>
       <tbody>
         @for (i of items(); track i.id) {
-          <tr class="click" [class.sel]="selectedId() === i.id" (click)="select(i)" (keyup.enter)="select(i)" tabindex="0"
-              [attr.aria-expanded]="selectedId() === i.id">
-            <td data-l="Stock"><b>{{ i.ticker }}</b>@if (i.note) { <span class="soft sub">{{ i.note }}</span> }</td>
+          <tr class="click" (click)="open(i.ticker)">
+            <td data-l="Stock"><a class="tk" [routerLink]="['stock', i.ticker]" (click)="$event.stopPropagation()">{{ i.ticker }}</a>@if (i.note) { <span class="soft sub">{{ i.note }}</span> }</td>
             <td data-l="Price" class="num">
               @let ip = lastPrice(i.ticker, i.spark);
               @if (ip !== null) { {{ ip | currency: currency(i.ticker) }} } @else { – }
@@ -136,7 +136,7 @@
             <tbody>
               @for (r of scoreRows(); track r.ticker) {
                 <tr [class.bench-row]="r.benchmark">
-                  <td data-l="Stock"><span><b>{{ r.ticker }}</b>@if (r.benchmark) { <span class="soft"> benchmark</span> }</span></td>
+                  <td data-l="Stock"><span><a class="tk" [routerLink]="['stock', r.ticker]">{{ r.ticker }}</a>@if (r.benchmark) { <span class="soft"> benchmark</span> }</span></td>
                   <td data-l="Score">
                     @if (r.score !== null) {
                       <span class="meter-wrap" [title]="'Weighted average of ' + r.factorsCounted + ' factors'">
@@ -231,7 +231,7 @@
             <tbody>
               @for (s of a.stats; track s.ticker) {
                 <tr [class.bench-row]="s.benchmark">
-                  <td data-l="Stock"><b>{{ s.ticker }}</b>@if (s.benchmark) { <span class="soft"> benchmark</span> }</td>
+                  <td data-l="Stock"><a class="tk" [routerLink]="['stock', s.ticker]">{{ s.ticker }}</a>@if (s.benchmark) { <span class="soft"> benchmark</span> }</td>
                   @for (c of returnColumns; track c.key) {
                     @let v = s.returns[c.key];
                     <td class="num" [attr.data-l]="c.label">
@@ -267,7 +267,7 @@
               @for (s of a.stats; track s.ticker) {
                 @let r = s.risk;
                 <tr [class.bench-row]="s.benchmark">
-                  <td data-l="Stock"><b>{{ s.ticker }}</b>@if (s.benchmark) { <span class="soft"> benchmark</span> }</td>
+                  <td data-l="Stock"><a class="tk" [routerLink]="['stock', s.ticker]">{{ s.ticker }}</a>@if (s.benchmark) { <span class="soft"> benchmark</span> }</td>
                   <td class="num" data-l="Volatility">{{ s.volatility3m !== null ? (s.volatility3m | percent: '1.0-0') : '–' }}</td>
                   <td class="num" data-l="Worst drop (1Y)">{{ s.maxDrawdown1y !== null ? (s.maxDrawdown1y | percent: '1.1-1') : '–' }}</td>
                   <td class="num" data-l="Sharpe (1Y)">{{ r?.sharpe1y != null ? (r!.sharpe1y | number: '1.2-2') : '–' }}</td>
@@ -329,61 +329,4 @@
     }
   </section>
 
-  @if (selected(); as s) {
-    <section class="panel detail" [attr.aria-label]="s.ticker + ' detail'">
-      <div class="detail-head">
-        <h2>{{ s.ticker }}</h2>
-        <div class="detail-actions">
-          <a class="btn ink sm" [routerLink]="['../predictor']" [queryParams]="{ ticker: s.ticker }">Run a new forecast</a>
-          <button class="btn line sm" type="button" (click)="openReport(s.ticker)" [disabled]="reporting() === s.ticker"
-                  [title]="'Full QuantStats report: five years of ' + s.ticker + ' against ' + (analytics()?.betaBenchmark ?? 'the market') + ', in a new tab'">
-            {{ reporting() === s.ticker ? 'Building report…' : 'Full report' }}
-          </button>
-          <button class="btn line sm" type="button" (click)="selectedId.set(null)">Close</button>
-        </div>
-      </div>
-
-      @if (reportError(); as re) {
-        @if (re.ticker === s.ticker) { <p class="err" role="alert">Report: {{ re.message }}</p> }
-      }
-      @if (chart(); as c) {
-        <app-candlestick-chart [points]="c.points" [forecast]="chartForecast()" [height]="340" />
-        <p class="note">{{ c.source }}@if (s.saved) { · {{ s.saved.days }} days saved since {{ s.saved.first | date: 'MMM y' }} }</p>
-        @if (c.stale) { <p class="err">Live prices are unavailable, so this chart uses saved prices.</p> }
-      } @else if (chartError()) {
-        <p class="err" role="alert">{{ chartError() }}</p>
-      } @else {
-        <p class="note">Loading chart…</p>
-      }
-
-      <div class="detail-grid">
-        <div>
-          <label for="m-edit-note">Note</label>
-          <textarea id="m-edit-note" rows="3" maxlength="300" [(ngModel)]="editNote" placeholder="Why you're watching it"></textarea>
-          <button class="btn line sm" type="button" style="margin-top:10px" (click)="saveNote(s)">Save note</button>
-        </div>
-        <div>
-          <h3>Recent forecasts</h3>
-          @if (recentRuns().length) {
-            <ul class="runs">
-              @for (r of recentRuns(); track r.id) {
-                <li>
-                  <a [routerLink]="['../predictor']" [queryParams]="{ run: r.id }">#{{ r.id }}</a>
-                  {{ r.forecast_price | currency: currency(s.ticker) }} for {{ r.next_date | date: 'MMM d, y' }}
-                  <span class="soft">· v{{ r.model_version.version }}</span>
-                  @if (r.score; as sc) {
-                    · <span [class.up]="sc.beatNaive" [class.down]="!sc.beatNaive">{{ sc.beatNaive ? 'beat naive' : 'missed' }}</span>
-                  }
-                  @if (r.archived_at) { <span class="pill">Archived</span> }
-                </li>
-              }
-            </ul>
-            <a routerLink="../predictor/history" class="note">All forecasts in history</a>
-          } @else {
-            <p class="note">No forecasts for {{ s.ticker }} yet.</p>
-          }
-        </div>
-      </div>
-    </section>
-  }
 </div>

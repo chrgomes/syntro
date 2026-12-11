@@ -147,7 +147,7 @@ def compute(db: Session, tickers: list[str], weights: dict[str, int] | None = No
     tickers = list(dict.fromkeys(tickers))
     weights = weights or get_weights(db)
     edge = forecast_edge(db)
-    stats = {s["ticker"]: s for s in market_stats(db, tickers)["stats"]} if tickers else {}
+    stats = {s["ticker"]: s for s in market_stats(db, tickers, correlation=False)["stats"]} if tickers else {}
     risk = risk_metrics(db, tickers, None) if tickers else {}
     trend = _trend(db, tickers) if tickers else {}
     last_days = {t: date.fromisoformat(s["lastDay"]) for t, s in stats.items()}

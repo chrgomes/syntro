@@ -67,6 +67,12 @@ class Settings:
     smtp_starttls: bool = _bool("SMTP_STARTTLS", True)
     mail_from: str = os.getenv("MAIL_FROM", "")
     notify_to: list[str] = field(default_factory=lambda: _list("INQUIRY_NOTIFY_TO", ""))
+    # Price alerts and paper orders: checked in the background while the API runs
+    scheduler_enabled: bool = _bool("SCHEDULER_ENABLED", True)
+    scheduler_interval: int = max(60, int(os.getenv("SCHEDULER_INTERVAL_SECONDS", "300")))
+    # Email each check's new notifications (needs SMTP); defaults to INQUIRY_NOTIFY_TO
+    alert_email: bool = _bool("ALERT_EMAIL", True)
+    alert_notify_to: list[str] = field(default_factory=lambda: _list("ALERT_NOTIFY_TO", os.getenv("INQUIRY_NOTIFY_TO", "")))
 
     @property
     def is_production(self) -> bool:

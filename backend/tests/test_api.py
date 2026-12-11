@@ -9,6 +9,7 @@ os.environ.update({
     "CONTACT_RATE_LIMIT_PER_HOUR": "3",
     "AUTO_CREATE_TABLES": "true",
     "APP_ENV": "development",
+    "SCHEDULER_ENABLED": "false",   # tests run checks by hand
     "SYNTRO_ENV_FILE": os.devnull,  # never pick up a developer's backend/.env during tests
 })
 
