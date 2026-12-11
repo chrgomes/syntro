@@ -30,6 +30,7 @@
       }
     }
     <a class="btn line sm" routerLink="/admin/predictor" [queryParams]="{ ticker: ticker() }">Run a forecast</a>
+    <a class="btn line sm" routerLink="/admin/alerts" [queryParams]="{ ticker: ticker() }">Set an alert</a>
     <button class="btn line sm" type="button" (click)="openReport()" [disabled]="reporting()"
             [title]="'Full QuantStats report: five years of ' + ticker() + ' against ' + (data()?.betaBenchmark ?? 'the market') + ', in a new tab'">
       {{ reporting() ? 'Building report…' : 'Full report' }}

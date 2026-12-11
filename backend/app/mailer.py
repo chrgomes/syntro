@@ -1,4 +1,4 @@
-"""Email notification for new inquiries. Runs as a background task after the response."""
+"""Email notifications: new inquiries (a background task after the response) and alerts."""
 import logging
 import smtplib
 import ssl
@@ -33,6 +33,11 @@ def send_inquiry_notification(inquiry: dict) -> None:
         f"{inquiry['message']}\n\n"
         "Manage it in the admin area under Inquiries.\n"
     )
+    if not _send(msg):
+        log.error("Failed to send notification for inquiry %s", inquiry.get("id"))
+
+
+def _send(msg: EmailMessage) -> bool:
     try:
         with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as s:
             if settings.smtp_starttls:
@@ -40,5 +45,24 @@ def send_inquiry_notification(inquiry: dict) -> None:
             if settings.smtp_user:
                 s.login(settings.smtp_user, settings.smtp_password)
             s.send_message(msg)
+        return True
     except (smtplib.SMTPException, OSError):
-        log.exception("Failed to send notification for inquiry %s", inquiry.get("id"))
+        log.exception("Failed to send email: %s", msg["Subject"])
+        return False
+
+
+def alert_mail_configured() -> bool:
+    return bool(settings.alert_email and settings.smtp_host and settings.mail_from and settings.alert_notify_to)
+
+
+def send_alert_email(items: list[dict]) -> bool:
+    """One email listing new notifications ({title, body}). False when not sent."""
+    if not items or not alert_mail_configured():
+        return False
+    msg = EmailMessage()
+    msg["Subject"] = (items[0]["title"] if len(items) == 1 else f"{len(items)} SYNTRO alerts: {items[0]['title']}")[:200]
+    msg["From"] = settings.mail_from
+    msg["To"] = ", ".join(settings.alert_notify_to)
+    lines = [f"- {i['title']}" + (f"\n  {i['body']}" if i.get("body") else "") for i in items]
+    msg.set_content("From the SYNTRO admin:\n\n" + "\n".join(lines) + "\n\nSee them in the admin area under Alerts.\n")
+    return _send(msg)

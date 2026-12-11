@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, throwError } from 'rxjs';
 
-import { NewEntry, NewPortfolio, PortfolioDetail, PortfolioListItem, PortfolioRisk, PositionSize, TradeResult } from './portfolio.models';
+import { NewEntry, NewOrder, NewPortfolio, OrderResult, PortfolioDetail, PortfolioListItem, PortfolioRisk, PositionSize, TradeResult } from './portfolio.models';
 
 /** Admin portfolios API. The admin auth interceptor adds the Bearer token. */
 @Injectable({ providedIn: 'root' })
@@ -41,6 +41,15 @@ export class PortfolioApiService {
   /** Paper portfolios: buy or sell at the live price. */
   trade(id: number, side: 'buy' | 'sell', ticker: string, quantity: number): Observable<TradeResult> {
     return this.wrap(this.http.post<TradeResult>(`${this.base}/${id}/trade`, { side, ticker, quantity }));
+  }
+
+  /** Paper portfolios: a limit or stop order, filled in the background once its price is met. */
+  placeOrder(id: number, order: NewOrder): Observable<OrderResult> {
+    return this.wrap(this.http.post<OrderResult>(`${this.base}/${id}/orders`, order));
+  }
+
+  cancelOrder(id: number, orderId: number): Observable<PortfolioDetail> {
+    return this.wrap(this.http.delete<PortfolioDetail>(`${this.base}/${id}/orders/${orderId}`));
   }
 
   refresh(id: number): Observable<{ refreshed: string[]; failed: { ticker: string; error: string }[]; portfolio: PortfolioDetail }> {

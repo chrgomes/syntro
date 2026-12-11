@@ -115,7 +115,7 @@
   <section class="panel forms">
     @if (paper()) {
       <h2>Trade</h2>
-      <form class="trade" (ngSubmit)="trade()">
+      <form class="trade" (ngSubmit)="submitTrade()">
         <div class="side" role="radiogroup" aria-label="Buy or sell">
           <label [class.on]="side === 'buy'"><input type="radio" name="side" value="buy" [(ngModel)]="side" /> Buy</label>
           <label [class.on]="side === 'sell'"><input type="radio" name="side" value="sell" [(ngModel)]="side" /> Sell</label>
@@ -125,14 +125,73 @@
                  [(ngModel)]="tradeTicker" [attr.list]="side === 'sell' ? 'held' : null" /></div>
         <div><label for="t-qty">Shares</label>
           <input id="t-qty" name="qty" type="number" min="0" step="any" required [(ngModel)]="tradeQty" /></div>
-        <button class="btn ink sm" type="submit" [disabled]="busy() || !tradeTicker.trim() || !tradeQty">
-          {{ busy() ? 'Placing…' : (side === 'buy' ? 'Buy at live price' : 'Sell at live price') }}</button>
+        <div><label for="t-type">Order</label>
+          <select id="t-type" name="type" [(ngModel)]="orderType">
+            <option value="market">At the live price</option>
+            <option value="limit">Limit</option>
+            <option value="stop">Stop</option>
+          </select></div>
+        @if (orderType !== 'market') {
+          <div><label for="t-price">{{ orderType === 'limit' ? 'Limit' : 'Stop' }} price ({{ listingCurrency(tradeTicker) }})</label>
+            <input id="t-price" name="price" type="number" min="0" step="any" required [(ngModel)]="orderPrice" /></div>
+          <div><label for="t-exp">Good for</label>
+            <select id="t-exp" name="expiry" [(ngModel)]="expiry">
+              <option value="gtc">Until cancelled</option>
+              <option value="today">Today only</option>
+              <option value="date">Until a date</option>
+            </select></div>
+          @if (expiry === 'date') {
+            <div><label for="t-expd">Last day</label>
+              <input id="t-expd" name="expiryDate" type="date" required [min]="today" [(ngModel)]="expiryDate" /></div>
+          }
+        }
+        <button class="btn ink sm" type="submit"
+                [disabled]="busy() || !tradeTicker.trim() || !tradeQty || (orderType !== 'market' && !orderPrice)">
+          {{ busy() ? 'Placing…' : orderType === 'market' ? (side === 'buy' ? 'Buy at live price' : 'Sell at live price') : 'Place ' + orderType + ' order' }}</button>
         <datalist id="held">@for (t of heldTickers(); track t) { <option [value]="t"></option> }</datalist>
       </form>
-      <p class="note">Fills the whole order at the latest live price, with no fee. Buying a
-        {{ b === 'CAD' ? 'US' : 'Canadian' }} stock converts any {{ b === 'CAD' ? 'US' : 'Canadian' }} cash shortfall from your
-        {{ b === 'CAD' ? 'Canadian' : 'US' }} cash at today's rate first. Trades are permanent.</p>
+      @if (orderType === 'market') {
+        <p class="note">Fills the whole order at the latest live price, with no fee. Buying a
+          {{ b === 'CAD' ? 'US' : 'Canadian' }} stock converts any {{ b === 'CAD' ? 'US' : 'Canadian' }} cash shortfall from your
+          {{ b === 'CAD' ? 'Canadian' : 'US' }} cash at today's rate first. Trades are permanent.</p>
+      } @else {
+        <p class="note">{{ orderHint() }} Checked against live prices every few minutes while the API runs, then filled whole at the
+          price seen then, which can be worse than your price if it gaps. Cash is checked when it fills, not now.</p>
+      }
       @if (formError()) { <p class="err" role="alert">{{ formError() }}</p> }
+
+      @if (p.orders.open.length || p.orders.recent.length) {
+        <h3>Orders</h3>
+        <div class="scroll">
+          <table class="stack orders">
+            <thead><tr><th>Order</th><th>Condition</th><th class="num">Live price</th><th>Good for</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              @for (o of p.orders.open; track o.id) {
+                <tr>
+                  <td data-l="Order"><b>{{ o.side === 'buy' ? 'Buy' : 'Sell' }} {{ quantity(o.quantity) }} {{ o.ticker }}</b></td>
+                  <td data-l="Condition">{{ orderPhrase(o) }}</td>
+                  <td class="num" data-l="Live price"><span>{{ money(o.lastPrice, o.currency) }}
+                    @if (orderDistance(o) !== null) { <span class="sub soft">{{ pct(orderDistance(o), true) }} away</span> }</span></td>
+                  <td data-l="Good for">{{ o.expiresOn ? (o.expiresOn === today ? 'Today' : 'Until ' + o.expiresOn) : 'Until cancelled' }}</td>
+                  <td data-l="Status"><span class="pill on">Open</span></td>
+                  <td data-l="Actions" class="num"><button class="btn line sm" type="button" (click)="cancelOrder(o)">Cancel</button></td>
+                </tr>
+              }
+              @for (o of p.orders.recent; track o.id) {
+                <tr class="closed">
+                  <td data-l="Order">{{ o.side === 'buy' ? 'Buy' : 'Sell' }} {{ quantity(o.quantity) }} {{ o.ticker }}</td>
+                  <td data-l="Condition">{{ orderPhrase(o) }}</td>
+                  <td class="num" data-l="Filled at">@if (o.fillPrice !== null) { <span>{{ money(o.fillPrice, o.currency) }}<span class="sub soft">fill price</span></span> } @else { – }</td>
+                  <td data-l="Closed">{{ o.closedAt ? 'Closed ' + o.closedAt.slice(0, 10) : '' }}</td>
+                  <td data-l="Status"><span><span class="pill" [class.filled]="o.status === 'filled'" [class.bad]="o.status === 'rejected'">{{ statusLabel[o.status] }}</span>
+                    @if (o.message) { <span class="sub soft">{{ o.message }}</span> }</span></td>
+                  <td></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
       <h3>Add or take out cash</h3>
     } @else {
       <h2>Add an entry</h2>

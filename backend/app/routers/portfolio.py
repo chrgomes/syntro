@@ -12,6 +12,8 @@ prices), each valued in CAD or USD. Admin sign-in required.
   POST   /api/admin/portfolios/{id}/trade              buy or sell at the live price (paper; converts
                                                        currency first when the stock's is short)
   POST   /api/admin/portfolios/{id}/refresh            fetch recent prices for its stocks and USD/CAD
+  POST   /api/admin/portfolios/{id}/orders             place a limit or stop order (paper)
+  DELETE /api/admin/portfolios/{id}/orders/{oid}       cancel an open order
   GET    /api/admin/portfolios/{id}/risk               VaR, risk contributions, stress tests and shocks
   GET    /api/admin/portfolios/{id}/size?ticker=...    position size for a buy, from a stop and a risk budget
 """
@@ -22,12 +24,14 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..alerts import checker
+from ..alerts.rules import describe_order
 from ..db import get_db
 from ..marketdata import MarketDataError, market_data, validate_ticker
-from ..models import Portfolio, PortfolioTransaction, now
+from ..models import PaperOrder, Portfolio, PortfolioTransaction, now
 from ..portfolio import engine, service
 from ..portfolio.engine import FX_TICKER, LedgerError
 from ..security import require_admin
@@ -64,6 +68,20 @@ class TradeIn(BaseModel):
     side: Literal["buy", "sell"]
     ticker: str = Field(min_length=1, max_length=15)
     quantity: float = Field(gt=0, le=1e9)
+
+
+class OrderIn(BaseModel):
+    side: Literal["buy", "sell"]
+    type: Literal["limit", "stop"]
+    ticker: str = Field(min_length=1, max_length=15)
+    quantity: float = Field(gt=0, le=1e9)
+    price: float = Field(gt=0, le=1e7)
+    expires_on: date | None = None          # last day it may fill; none: until cancelled
+    note: str = Field(default="", max_length=300)
+
+
+MAX_OPEN_ORDERS = 50
+PRICE_BAND = (0.2, 5.0)                     # an order price this far from the market is likely a typo
 
 
 def _time(iso: str) -> str:
@@ -167,25 +185,12 @@ def trade(pid: int, body: TradeIn, db: Session = Depends(get_db)):
         q = md.quote(ticker)
     except MarketDataError as exc:
         raise HTTPException(422, str(exc)) from exc
-    converted = None
     try:
-        # Fetch prices first: saving them commits, which mustn't happen between the two entries below
-        failed = service.ensure_prices(md, [ticker, FX_TICKER])
-        if failed and failed[0]["ticker"] == ticker:
-            raise LedgerError(failed[0]["error"])
-        currency = engine.listing_currency(ticker)
-        if currency != p.base_currency:
-            md.refresh([FX_TICKER])        # today's rate for any conversion
-        if body.side == "buy" and currency != p.base_currency:
-            ex = service.exchange_for(md, p, currency, body.quantity * q["price"], date.today())
-            if ex:
-                converted = service._tx_out(service.add(db, md, p, ex, commit=False))
-        row = service.add(db, md, p, {"kind": body.side, "day": date.today(), "ticker": ticker,
-                                      "quantity": body.quantity, "price": q["price"], "fee": 0.0,
-                                      "note": f"Paper {body.side} at the live price, {_time(q['asOf'])}"})
+        row, conv = service.paper_trade(db, md, p, body.side, ticker, body.quantity, q["price"],
+                                        f"Paper {body.side} at the live price, {_time(q['asOf'])}")
     except (LedgerError, MarketDataError) as exc:
-        db.rollback()
         raise HTTPException(422, str(exc)) from exc
+    converted = service._tx_out(conv) if conv else None
     db.refresh(p)
     return {**service.detail(db, md, p), "filled": service._tx_out(row), "converted": converted}
 
@@ -223,3 +228,66 @@ def position_size(pid: int, ticker: str = Query(..., max_length=15),
                             entry=entry, stop=stop)
     except LedgerError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/{pid}/orders", status_code=status.HTTP_201_CREATED)
+def place_order(pid: int, body: OrderIn, db: Session = Depends(get_db)):
+    """
+    A limit or stop order, checked in the background against live prices and filled as a paper
+    trade once its price is met. Checked once straight away: if the price is already met, it fills now.
+    """
+    p = _get(db, pid)
+    if p.kind != "paper":
+        raise HTTPException(409, "Orders are for paper portfolios.")
+    if body.expires_on and body.expires_on < date.today():
+        raise HTTPException(422, "The expiry date has passed.")
+    open_count = db.scalar(select(func.count()).select_from(PaperOrder).where(
+        PaperOrder.portfolio_id == p.id, PaperOrder.status == "open")) or 0
+    if open_count >= MAX_OPEN_ORDERS:
+        raise HTTPException(409, f"This portfolio has {MAX_OPEN_ORDERS} open orders already.")
+    md = market_data(db)
+    try:
+        ticker = validate_ticker(body.ticker)
+        if "." in ticker and not ticker.endswith(engine.CAD_SUFFIXES):
+            raise LedgerError("Only US and Canadian listings are supported (.TO, .V, .NE and .CN for Canada).")
+        q = md.quote(ticker)
+        failed = service.ensure_prices(md, [ticker])
+        if failed:
+            raise LedgerError(failed[0]["error"])
+    except (LedgerError, MarketDataError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    lo, hi = PRICE_BAND
+    if not lo * q["price"] <= body.price <= hi * q["price"]:
+        raise HTTPException(422, f"{body.price:,.2f} is far from {ticker}'s price of {q['price']:,.2f}: check the order price.")
+    if body.side == "sell":
+        held = sum(t.quantity if t.kind == "buy" else -t.quantity for t in p.transactions
+                   if t.ticker == ticker and t.kind in ("buy", "sell"))
+        pending = sum(o.quantity for o in db.scalars(select(PaperOrder).where(
+            PaperOrder.portfolio_id == p.id, PaperOrder.status == "open", PaperOrder.side == "sell",
+            PaperOrder.ticker == ticker)))
+        if body.quantity > held - pending + 1e-9:
+            raise HTTPException(422, f"You hold {held:g} {ticker}" + (f", with {pending:g} already in open sell orders" if pending else "")
+                                + f": not enough to sell {body.quantity:g}.")
+    order = PaperOrder(portfolio_id=p.id, side=body.side, type=body.type, ticker=ticker, quantity=body.quantity,
+                       price=body.price, expires_on=body.expires_on, note=body.note.strip(), last_price=q["price"],
+                       checked_at=now())
+    db.add(order)
+    db.commit()
+    checker.check_new_order(db, md, order)
+    db.refresh(p)
+    out = service.order_out(order)
+    out["description"] = f"{describe_order(order.side, order.type)} {order.price:,.2f}"
+    return {**service.detail(db, md, p), "order": out}
+
+
+@router.delete("/{pid}/orders/{oid}")
+def cancel_order(pid: int, oid: int, db: Session = Depends(get_db)):
+    p = _get(db, pid)
+    o = db.get(PaperOrder, oid)
+    if not o or o.portfolio_id != p.id:
+        raise HTTPException(404, "Order not found")
+    if o.status != "open":
+        raise HTTPException(409, f"This order is already {o.status}.")
+    o.status, o.closed_at = "cancelled", now()
+    db.commit()
+    return service.detail(db, market_data(db), p)

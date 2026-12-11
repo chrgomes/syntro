@@ -51,3 +51,11 @@
   .num { text-align: left; }
   .trade > div, .entry .fields > div { flex: 1 1 100%; }
 }
+
+.orders td { vertical-align: top; }
+.orders tr.closed td { color: var(--soft); }
+.orders .pill.on { background: color-mix(in srgb, var(--link) 14%, transparent); border-color: transparent; }
+.orders .pill.filled { background: light-dark(#e3f6ec, #0f3b2a); border-color: transparent; color: var(--ink); }
+.orders .pill.bad { background: color-mix(in srgb, var(--err) 16%, transparent); border-color: transparent; color: var(--ink); }
+.trade > .side { flex: none; }
+@media (max-width: 600px) { .orders td > span { text-align: right; } }

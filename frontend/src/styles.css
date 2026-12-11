@@ -166,6 +166,7 @@ tr.click:hover td{background:var(--panel)}
 .admin aside a{color:#c9dbee;text-decoration:none;padding:10px 12px;border-radius:8px}
 .admin aside a.active{background:#12345a;color:#fff;box-shadow:inset 3px 0 0 var(--pink)}
 .admin aside .spacer{flex:1}.admin aside .theme-row{display:flex;padding:0 0 8px}
+.admin aside a.nav-badge{display:flex;align-items:center;justify-content:space-between;gap:8px}.admin aside .badge{min-width:20px;padding:0 6px;border-radius:999px;background:var(--pink);color:#fff;font-size:12px;font-weight:700;line-height:20px;text-align:center}
 .admin .content{padding:clamp(20px,3vw,40px)}
 .admin h1{font-size:32px;font-weight:300;margin-bottom:20px}
 .toolbar{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-bottom:18px}

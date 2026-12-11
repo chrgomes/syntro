@@ -79,6 +79,47 @@ export interface PortfolioDetail {
   byCurrency: { currency: Currency; valueBase: number; weight: number | null }[];
   history: { date: string; value: number; netDeposits: number }[];
   transactions: LedgerEntry[];
+  /** Paper portfolios: open limit and stop orders, and recently closed ones. */
+  orders: { open: PaperOrder[]; recent: PaperOrder[] };
+}
+
+export type OrderType = 'limit' | 'stop';
+export type OrderStatus = 'open' | 'filled' | 'cancelled' | 'expired' | 'rejected';
+
+export interface PaperOrder {
+  id: number;
+  side: 'buy' | 'sell';
+  type: OrderType;
+  ticker: string;
+  quantity: number;
+  price: number;
+  currency: Currency;
+  status: OrderStatus;
+  /** Last day it may fill; null: until cancelled. */
+  expiresOn: string | null;
+  note: string;
+  createdAt: string;
+  closedAt: string | null;
+  fillPrice: number | null;
+  transactionId: number | null;
+  /** Why it was rejected, if it was. */
+  message: string;
+  lastPrice: number | null;
+  checkedAt: string | null;
+}
+
+export interface NewOrder {
+  side: 'buy' | 'sell';
+  type: OrderType;
+  ticker: string;
+  quantity: number;
+  price: number;
+  expires_on: string | null;
+  note?: string;
+}
+
+export interface OrderResult extends PortfolioDetail {
+  order: PaperOrder & { description: string };
 }
 
 export interface TradeResult extends PortfolioDetail {

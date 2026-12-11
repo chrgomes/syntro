@@ -10,14 +10,15 @@ syntro-app/
 │   │   ├── models.py       articles, categories, leaders, inquiries, site settings, admins
 │   │   ├── schemas.py      request/response models and server-side validation
 │   │   ├── spam.py         timing tokens, honeypot, rate limiting
-│   │   ├── mailer.py       new-inquiry email notifications (SMTP)
+│   │   ├── mailer.py       new-inquiry and alert email notifications (SMTP)
 │   │   ├── security.py     password hashing, JWT admin sessions
 │   │   ├── seed.py         categories, settings keys, first admin, optional sample articles
 │   │   ├── marketdata/     market data adapter: Yahoo provider, saved daily prices
 │   │   ├── predictor/      admin Predictor: engine, model input, run scoring
 │   │   ├── research/       DuckDB analytics, Parquet export, QuantStats risk and reports, scores, indicators
-│   │   ├── portfolio/      portfolio ledger engine (costs, gains, currencies, history) and its service
-│   │   └── routers/        public.py, contact.py, admin.py, predictor.py, market.py, portfolio.py
+│   │   ├── portfolio/      portfolio ledger engine (costs, gains, currencies, history), risk, and its service
+│   │   ├── alerts/         price alert and order rules, the checker and its background scheduler
+│   │   └── routers/        public.py, contact.py, admin.py, predictor.py, market.py, portfolio.py, alerts.py
 │   ├── migrations/     Alembic migrations (0001 = baseline schema, then one file per change)
 │   ├── .env.example    local settings (copy to backend/.env)
 │   └── tests/          API, predictor and migration tests
@@ -25,7 +26,7 @@ syntro-app/
 │   ├── public/brand/   logo marks (white, black) and icons
 │   └── src/app/
 │       ├── pages/          the 7 public pages + article detail + 404
-│       ├── admin/          sign-in, inquiries, articles, leadership, site settings, market/, portfolios/, predictor/
+│       ├── admin/          sign-in, inquiries, articles, leadership, site settings, market/, portfolios/, predictor/, alerts/
 │       ├── shared/         header, footer, animated hero, article cards
 │       └── core/           API services, auth, SEO
 ├── docker-compose.yml  optional: MySQL + API + web (nginx)
@@ -257,6 +258,32 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
     loses a set share of the portfolio (1% by default), capped at a maximum position (20%). For a paper
     portfolio it is also limited by cash on hand, and can be put straight into the trade form.
 
+- **Limit and stop orders** (paper portfolios). Besides trading at the live price, the trade form places:
+  - a *limit* order: buy at or below a price, or sell at or above it;
+  - a *stop* order: sell once the price falls to a level (a stop-loss), or buy once it rises to one (a breakout).
+  Each is good until cancelled, for today only, or until a date. It's checked once when placed (if the price is
+  already met it fills at once) and then by the background checker; a met order fills whole at the live price
+  seen then, which can be worse than the order price after a gap. Cash and shares are checked when it fills: a
+  fill that fails is marked rejected, with the reason. A sell order can't be for more shares than are held less
+  other open sell orders, and an order price more than 5× from the market (or under a fifth of it) is refused as
+  a likely typo.
+
+**Alerts** (`/admin/alerts`, admin sign-in required):
+
+- Price alerts on any US or Canadian stock: when it rises above a price, falls below one, or moves by a set
+  percentage in a day. Once (then it turns off) or every time; a repeating price alert re-arms only after the price
+  has gone back across the level, so it doesn't fire on every check. An alert set on the far side of its level
+  waits for the next crossing.
+- Fired alerts and filled, rejected or expired paper orders become notifications, shown on the Alerts page with an
+  unread count in the sidebar, and emailed if SMTP is set up.
+- A background checker inside the API (`app/alerts/`) checks open orders and alerts against live quotes every
+  `SCHEDULER_INTERVAL_SECONDS` (300 by default, 60 at least) while the API runs. **Check now** runs one at once.
+  Settings in `backend/.env`:
+  - `SCHEDULER_ENABLED=false` turns the background checks off (Check now still works);
+  - `ALERT_EMAIL=false` stops the emails; `ALERT_NOTIFY_TO` sets who gets them (defaults to `INQUIRY_NOTIFY_TO`).
+  Run a single API process (as `uvicorn app.main:app` does by default): each process runs its own checker.
+  Quotes can be delayed by about 15 minutes, and nothing is checked while the API is stopped.
+
 **Admin Predictor** (`/admin/predictor`, admin sign-in required, never shown on the public site):
 
 - Next-day price forecasts for any ticker, using live daily data from Yahoo Finance (no key) and optional
@@ -344,5 +371,13 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | DELETE | `/api/admin/portfolios/{id}/transactions/{tid}` | Remove an entry (tracked only, and only if later entries still hold) |
 | POST | `/api/admin/portfolios/{id}/trade` | Paper buy or sell at the live price |
 | POST | `/api/admin/portfolios/{id}/refresh` | Fetch recent prices for its stocks and USD/CAD |
+| GET | `/api/admin/portfolios/{id}/risk` | Value at risk, risk contributions, stress tests and what-ifs |
+| GET | `/api/admin/portfolios/{id}/size?ticker=&risk_pct=&max_pct=&atr_mult=&entry=&stop=` | Position size for a stop |
+| POST, DELETE | `/api/admin/portfolios/{id}/orders[/{oid}]` | Paper limit or stop order; cancel an open one |
+| GET, POST, PATCH, DELETE | `/api/admin/alerts[/{id}]` | Price alerts |
+| POST, GET | `/api/admin/alerts/check`, `/api/admin/alerts/status` | Check orders and alerts now; the background checker's state |
+| GET, POST | `/api/admin/notifications`, `/api/admin/notifications/read` | Notifications with the unread count; mark read |
+| GET, POST | `/api/admin/market/overview`, `/api/admin/market/overview/refresh` | Market overview: indexes, sectors, every stock |
+| GET | `/api/admin/market/stock/{ticker}`, `/stock/{ticker}/profile` | One stock's page; company details |
 | GET | `/api/admin/market/export.zip` | Research data as Parquet files (DuckDB) |
 | GET | `/api/admin/market/report/{ticker}` | Full QuantStats report vs SPY (HTML) |

@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..marketdata import MarketDataError, MarketDataService, validate_ticker
-from ..models import Portfolio, PortfolioTransaction, PriceBar
+from ..models import PaperOrder, Portfolio, PortfolioTransaction, PriceBar
 from . import engine, risk as risk_math
 from .engine import FX_TICKER, LedgerError, Tx, listing_currency
 from ..research.indicators import atr as atr_series
@@ -116,7 +116,7 @@ def detail(db: Session, md: MarketDataService, p: Portfolio) -> dict:
     out = {"id": p.id, "name": p.name, "baseCurrency": p.base_currency, "kind": p.kind, "note": p.note,
            "createdAt": p.created_at.isoformat() + "Z", "error": None, "pricesAsOf": None, "fxRate": None,
            "holdings": [], "cash": [], "summary": None, "byCurrency": [], "history": [],
-           "transactions": [_tx_out(r) for r in reversed(rows)]}
+           "transactions": [_tx_out(r) for r in reversed(rows)], "orders": orders(db, p)}
     try:
         rates = Rates(md, needs_fx(p, txs))
         led = engine.replay(txs, p.base_currency, rates.fx, paper=p.kind == "paper")
@@ -139,6 +139,29 @@ def detail(db: Session, md: MarketDataService, p: Portfolio) -> dict:
     out["history"] = [{"date": d.strftime("%Y-%m-%d"), "value": round(r.value, 2), "netDeposits": round(r.netDeposits, 2)}
                       for d, r in hist.iterrows()]
     return out
+
+
+RECENT_ORDERS = 30
+
+
+def order_out(o: PaperOrder) -> dict:
+    return {"id": o.id, "side": o.side, "type": o.type, "ticker": o.ticker, "quantity": o.quantity, "price": o.price,
+            "currency": listing_currency(o.ticker), "status": o.status,
+            "expiresOn": o.expires_on.isoformat() if o.expires_on else None, "note": o.note,
+            "createdAt": o.created_at.isoformat() + "Z", "closedAt": o.closed_at.isoformat() + "Z" if o.closed_at else None,
+            "fillPrice": o.fill_price, "transactionId": o.transaction_id, "message": o.message,
+            "lastPrice": o.last_price, "checkedAt": o.checked_at.isoformat() + "Z" if o.checked_at else None}
+
+
+def orders(db: Session, p: Portfolio) -> dict:
+    """Open orders (oldest first) and recently closed ones (newest first); none for tracked portfolios."""
+    if p.kind != "paper":
+        return {"open": [], "recent": []}
+    open_ = db.scalars(select(PaperOrder).where(PaperOrder.portfolio_id == p.id, PaperOrder.status == "open")
+                       .order_by(PaperOrder.id))
+    recent = db.scalars(select(PaperOrder).where(PaperOrder.portfolio_id == p.id, PaperOrder.status != "open")
+                        .order_by(PaperOrder.closed_at.desc(), PaperOrder.id.desc()).limit(RECENT_ORDERS))
+    return {"open": [order_out(o) for o in open_], "recent": [order_out(o) for o in recent]}
 
 
 def _check_rate(md: MarketDataService, row: PortfolioTransaction) -> None:
@@ -173,6 +196,34 @@ def exchange_for(md: MarketDataService, p: Portfolio, currency: str, needed: flo
                           f"{led.cash[currency]:,.2f} {currency} and {led.cash[src]:,.2f} {src}.")
     return {"kind": "exchange", "day": day, "currency": src, "amount": pay, "quantity": round(pay * rates.fx(src, currency), 2),
             "note": f"Converted for a paper trade at US$1 = ${rates.usdcad():.4f}"}
+
+
+def paper_trade(db: Session, md: MarketDataService, p: Portfolio, side: str, ticker: str, quantity: float,
+                price: float, note: str) -> tuple[PortfolioTransaction, PortfolioTransaction | None]:
+    """
+    A paper buy or sell at `price`, today, with no fee. A buy in the other currency first converts
+    what its cash lacks, saved in the same commit. Returns (trade, conversion or None). Raises
+    LedgerError or MarketDataError, having rolled back.
+    """
+    try:
+        # Fetch prices first: saving them commits, which mustn't happen between the two entries below
+        failed = ensure_prices(md, [ticker, FX_TICKER])
+        if failed and failed[0]["ticker"] == ticker:
+            raise LedgerError(failed[0]["error"])
+        currency = listing_currency(ticker)
+        if currency != p.base_currency:
+            md.refresh([FX_TICKER])        # today's rate for any conversion
+        converted = None
+        if side == "buy" and currency != p.base_currency:
+            ex = exchange_for(md, p, currency, quantity * price, date.today())
+            if ex:
+                converted = add(db, md, p, ex, commit=False)
+        row = add(db, md, p, {"kind": side, "day": date.today(), "ticker": ticker, "quantity": quantity,
+                              "price": price, "fee": 0.0, "note": note})
+    except (LedgerError, MarketDataError):
+        db.rollback()
+        raise
+    return row, converted
 
 
 def _tx_out(r: PortfolioTransaction) -> dict:

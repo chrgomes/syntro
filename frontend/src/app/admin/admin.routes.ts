@@ -28,6 +28,7 @@ export const ADMIN_ROUTES: Routes = [
       { path: 'portfolios/:id', loadComponent: () => import('./portfolios/portfolio-detail.component').then(m => m.PortfolioDetailComponent), data: noindex('Portfolio') },
       { path: 'predictor', loadComponent: () => import('./predictor/predictor.component').then(m => m.PredictorComponent), data: noindex('Predictor') },
       { path: 'predictor/lab', loadComponent: () => import('./predictor/lab/lab.component').then(m => m.PredictorLabComponent), data: noindex('Performance Lab') },
+      { path: 'alerts', loadComponent: () => import('./alerts/alerts.component').then(m => m.AlertsComponent), data: noindex('Alerts') },
       { path: 'predictor/history', loadComponent: () => import('./predictor/history.component').then(m => m.PredictorHistoryComponent), data: noindex('Forecast history') },
     ],
   },

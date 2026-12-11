@@ -7,7 +7,7 @@ import { KIND_LABEL, money, pct, quantity } from './money';
 import { PortfolioApiService } from './portfolio-api.service';
 import { PortfolioChartComponent } from './portfolio-chart.component';
 import { PortfolioRiskComponent } from './portfolio-risk.component';
-import { Currency, EntryKind, LedgerEntry, NewEntry, PortfolioDetail } from './portfolio.models';
+import { Currency, EntryKind, LedgerEntry, NewEntry, OrderStatus, PaperOrder, PortfolioDetail } from './portfolio.models';
 
 const CAD_SUFFIXES = ['.TO', '.V', '.NE', '.CN'];
 
@@ -56,6 +56,15 @@ export class PortfolioDetailComponent implements OnInit {
   side: 'buy' | 'sell' = 'buy';
   tradeTicker = '';
   tradeQty: number | null = null;
+  /** 'market' trades now at the live price; limit and stop orders wait for their price. */
+  orderType: 'market' | 'limit' | 'stop' = 'market';
+  orderPrice: number | null = null;
+  expiry: 'gtc' | 'today' | 'date' = 'gtc';
+  expiryDate = '';
+  readonly today = new Date().toLocaleDateString('en-CA');
+  readonly statusLabel: Record<OrderStatus, string> = {
+    open: 'Open', filled: 'Filled', cancelled: 'Cancelled', expired: 'Expired', rejected: 'Rejected',
+  };
 
   // entry form
   entry: NewEntry = this.blankEntry('buy');
@@ -105,6 +114,85 @@ export class PortfolioDetailComponent implements OnInit {
         this.error.set(e.message);
       },
     });
+  }
+
+  /** What the order does, in words: "Buy if the price falls to US$180.00". */
+  orderHint(): string {
+    if (this.orderType === 'market') return '';
+    const at = this.orderPrice ? money(this.orderPrice, this.listingCurrency(this.tradeTicker)) : 'your price';
+    if (this.orderType === 'limit') {
+      return this.side === 'buy' ? `Buys once the price is at or below ${at}.` : `Sells once the price is at or above ${at}.`;
+    }
+    return this.side === 'buy'
+      ? `Buys once the price rises to ${at} or higher (a breakout entry).`
+      : `Sells once the price falls to ${at} or lower (a stop-loss).`;
+  }
+
+  submitTrade(): void {
+    if (this.orderType === 'market') this.trade();
+    else this.placeOrder();
+  }
+
+  placeOrder(): void {
+    const ticker = this.tradeTicker.trim().toUpperCase();
+    if (!ticker || !this.tradeQty || this.tradeQty <= 0 || !this.orderPrice || this.orderPrice <= 0) return;
+    const expires = this.expiry === 'gtc' ? null : this.expiry === 'today' ? this.today : this.expiryDate || null;
+    if (this.expiry === 'date' && !expires) {
+      this.formError.set('Pick the last day the order may fill.');
+      return;
+    }
+    this.busy.set(true);
+    this.formError.set('');
+    this.message.set('');
+    this.api.placeOrder(Number(this.id()), {
+      side: this.side, type: this.orderType as 'limit' | 'stop', ticker, quantity: this.tradeQty, price: this.orderPrice, expires_on: expires,
+    }).subscribe({
+      next: (r) => {
+        this.busy.set(false);
+        this.set(r);
+        const o = r.order;
+        const what = `${o.side === 'buy' ? 'Buy' : 'Sell'} ${quantity(o.quantity)} ${o.ticker}`;
+        if (o.status === 'filled') {
+          this.message.set(`${what}: the price was already met, so it filled at once at ${money(o.fillPrice, o.currency)}.`);
+        } else if (o.status === 'rejected') {
+          this.formError.set(`${what}: the price was met but the trade was refused: ${o.message}`);
+        } else {
+          this.message.set(`Order placed: ${what}, ${this.orderPhrase(o)}. It's checked against live prices in the background.`);
+        }
+        this.tradeQty = null;
+        this.orderPrice = null;
+      },
+      error: (e: Error) => {
+        this.busy.set(false);
+        this.formError.set(e.message);
+      },
+    });
+  }
+
+  cancelOrder(o: PaperOrder): void {
+    if (!confirm(`Cancel the order to ${o.side} ${quantity(o.quantity)} ${o.ticker}?`)) return;
+    this.api.cancelOrder(Number(this.id()), o.id).subscribe({
+      next: (p) => {
+        this.set(p);
+        this.message.set('Order cancelled.');
+      },
+      error: (e: Error) => {
+        this.error.set(e.message);
+        this.load();
+      },
+    });
+  }
+
+  /** "if at or below US$180.00" etc. */
+  orderPhrase(o: PaperOrder): string {
+    const at = money(o.price, o.currency);
+    const below = (o.type === 'limit') === (o.side === 'buy');
+    return `${o.type} ${below ? 'at or below' : 'at or above'} ${at}`;
+  }
+
+  /** How far the live price is from the order price, as a signed percentage. */
+  orderDistance(o: PaperOrder): number | null {
+    return o.lastPrice ? o.price / o.lastPrice - 1 : null;
   }
 
   trade(): void {

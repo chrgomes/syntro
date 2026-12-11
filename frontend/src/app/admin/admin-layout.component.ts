@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/auth';
 import { ThemeToggleComponent } from '../shared/theme-toggle.component';
+import { AlertsApiService } from './alerts/alerts-api.service';
 
 @Component({
   selector: 'app-admin-layout',
@@ -17,6 +18,8 @@ import { ThemeToggleComponent } from '../shared/theme-toggle.component';
         <a routerLink="market" routerLinkActive="active">Market</a>
         <a routerLink="portfolios" routerLinkActive="active">Portfolios</a>
         <a routerLink="predictor" routerLinkActive="active">Predictor</a>
+        <a routerLink="alerts" routerLinkActive="active" class="nav-badge">Alerts
+          @if (alertsApi.unread()) { <span class="badge" [attr.aria-label]="alertsApi.unread() + ' unread'">{{ alertsApi.unread() }}</span> }</a>
         <span class="spacer"></span>
         <span class="theme-row"><app-theme-toggle [showText]="true" /></span>
         <a routerLink="/" target="_blank" rel="noopener">View site</a>
@@ -26,6 +29,15 @@ import { ThemeToggleComponent } from '../shared/theme-toggle.component';
     </div>`,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class AdminLayoutComponent {
+export class AdminLayoutComponent implements OnInit, OnDestroy {
   auth = inject(AuthService);
+  alertsApi = inject(AlertsApiService);
+
+  ngOnInit(): void {
+    this.alertsApi.watchUnread();
+  }
+
+  ngOnDestroy(): void {
+    this.alertsApi.stopWatching();
+  }
 }
