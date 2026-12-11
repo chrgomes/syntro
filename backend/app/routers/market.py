@@ -9,6 +9,8 @@ history, live quotes, and the latest forecast for each stock. Admin sign-in requ
   POST   /api/admin/market/refresh               fetch recent prices for every watched ticker
   GET    /api/admin/market/quotes?tickers=A,B    live quotes (cached 30 s by the provider)
   GET    /api/admin/market/history/{ticker}      daily bars for a chart (saved as they're fetched)
+  GET    /api/admin/market/analytics             returns, volatility, drawdowns, correlations (DuckDB)
+  GET    /api/admin/market/export.zip            research data as Parquet files (DuckDB)
 """
 from __future__ import annotations
 
@@ -26,6 +28,8 @@ from ..db import get_db
 from ..marketdata import MarketDataError, get_provider, market_data, validate_ticker
 from ..models import PredictionRun, WatchlistItem, now
 from ..predictor import service
+from ..research.export import export_zip
+from ..research.stats import market_stats
 from ..security import require_admin
 
 router = APIRouter(prefix="/api/admin/market", tags=["admin: market"], dependencies=[Depends(require_admin)])
@@ -109,6 +113,17 @@ def _get_item(db: Session, item_id: int) -> WatchlistItem:
     return item
 
 
+def _refresh_period(saved: dict | None) -> str:
+    """Shortest period that reaches back past the last saved day, so refreshes leave no gaps."""
+    if not saved or saved["days"] < 200:
+        return "1y"
+    behind = (date.today() - saved["last"]).days
+    for period, days in (("1mo", 25), ("3mo", 85), ("6mo", 175)):
+        if behind <= days:
+            return period
+    return "1y"
+
+
 def _benchmarks() -> list[str]:
     out = []
     for t in settings.market_benchmarks:
@@ -177,8 +192,7 @@ def refresh(db: Session = Depends(get_db)):
     md = market_data(db)
     tickers = list(dict.fromkeys([i.ticker for i in db.scalars(select(WatchlistItem))] + _benchmarks()))
     coverage = md.coverage(tickers)
-    # A year for tickers with little saved history, otherwise the last month is enough
-    periods = {t: "1mo" if (coverage.get(t) or {}).get("days", 0) >= 200 else "1y" for t in tickers}
+    periods = {t: _refresh_period(coverage.get(t)) for t in tickers}
 
     def fetch(ticker: str):
         try:
@@ -213,6 +227,24 @@ def quotes(tickers: str = Query(..., max_length=600)):
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         results = list(pool.map(fetch, wanted))
     return {"quotes": [q for q, _ in results if q], "failed": [e for _, e in results if e]}
+
+
+@router.get("/analytics")
+def analytics(db: Session = Depends(get_db)):
+    """Stats for the watchlist, then the benchmarks, from saved prices only (no network)."""
+    watched = [i.ticker for i in db.scalars(select(WatchlistItem).order_by(WatchlistItem.added_at, WatchlistItem.id))]
+    benchmarks = [t for t in _benchmarks() if t not in watched]
+    result = market_stats(db, watched + benchmarks)
+    for s in result["stats"]:
+        s["benchmark"] = s["ticker"] in benchmarks
+    return result
+
+
+@router.get("/export.zip")
+def export(db: Session = Depends(get_db)):
+    data, filename = export_zip(db)
+    return Response(content=data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 @router.get("/history/{ticker}")

@@ -74,3 +74,33 @@ export interface PriceHistory {
   stale: boolean;
   points: PricePoint[];
 }
+
+/** Stats from saved prices, computed by DuckDB on the backend. Fractions: 0.05 = 5%. */
+export interface TickerStats {
+  ticker: string;
+  benchmark: boolean;
+  lastDay: string;
+  lastClose: number;
+  savedDays: number;
+  returns: { '1w': number | null; '1m': number | null; '3m': number | null; ytd: number | null; '1y': number | null };
+  /** Annualized, from daily returns over the last 3 months. */
+  volatility3m: number | null;
+  high52w: number | null;
+  low52w: number | null;
+  /** Last close vs the 52-week high (0 or negative). */
+  fromHigh: number | null;
+  /** Worst fall from a running peak within the last 52 weeks. */
+  maxDrawdown1y: number | null;
+}
+
+export interface Correlation {
+  tickers: string[];
+  /** matrix[i][j]: correlation of daily returns, null when fewer than 30 shared days. */
+  matrix: (number | null)[][];
+  days: (number | null)[][];
+}
+
+export interface MarketAnalytics {
+  stats: TickerStats[];
+  correlation: Correlation;
+}

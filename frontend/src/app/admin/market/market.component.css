@@ -41,3 +41,17 @@ tr.sel { background: var(--accent-soft); }
 @media (max-width: 600px) {
   .num, .actions-cell { text-align: left; }
 }
+
+.analytics { margin-top: 32px; }
+.section-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.section-head h2 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+.section-head .note { margin: 0 0 12px; }
+.perf .bench-row td { color: var(--soft); }
+.perf .bench-row td .up, .perf .bench-row td .down { opacity: 0.85; }
+.corr-h { font-size: 17px; font-weight: 600; margin: 26px 0 4px; }
+.corr { width: auto; border-collapse: separate; border-spacing: 3px; font-size: 13px; }
+.corr th { font-weight: 600; padding: 4px 8px; text-align: center; white-space: nowrap; vertical-align: middle; }
+.corr th[scope="row"] { text-align: right; }
+.corr td { min-width: 64px; padding: 8px 6px; text-align: center; border-radius: 6px; font-variant-numeric: tabular-nums;
+           border: 1px solid var(--line); }
+.corr td.self { background: var(--panel); border-color: transparent; }

@@ -103,6 +103,93 @@
     </table>
   </div>
 
+  <section class="analytics" aria-labelledby="perf-h">
+    <div class="section-head">
+      <div>
+        <h2 id="perf-h">Performance and risk</h2>
+        <p class="note">
+          From saved daily prices, adjusted for splits and dividends
+          @if (analytics()?.stats?.length) { · as of {{ analytics()!.stats[0].lastDay | date: 'MMM d, y' }} }
+        </p>
+      </div>
+      <button class="btn line sm" type="button" (click)="exportResearch()" [disabled]="exporting()"
+              title="Saved prices, forecasts, model versions and watchlist as Parquet files">
+        {{ exporting() ? 'Exporting…' : 'Export research data' }}
+      </button>
+    </div>
+
+    @if (analyticsError()) { <p class="err" role="alert">{{ analyticsError() }}</p> }
+    @if (analytics(); as a) {
+      @if (a.stats.length) {
+        <div class="scroll">
+          <table class="stack perf">
+            <thead>
+              <tr>
+                <th>Stock</th>
+                @for (c of returnColumns; track c.key) { <th class="num">{{ c.label }}</th> }
+                <th class="num" title="Annualized, from daily returns over the last 3 months">Volatility</th>
+                <th class="num">From 52-wk high</th>
+                <th class="num" title="Worst fall from a peak within the last 52 weeks">Worst drop (1Y)</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (s of a.stats; track s.ticker) {
+                <tr [class.bench-row]="s.benchmark">
+                  <td data-l="Stock"><b>{{ s.ticker }}</b>@if (s.benchmark) { <span class="soft"> benchmark</span> }</td>
+                  @for (c of returnColumns; track c.key) {
+                    @let v = s.returns[c.key];
+                    <td class="num" [attr.data-l]="c.label">
+                      @if (v !== null) {
+                        <span [class.up]="v >= 0" [class.down]="v < 0">{{ v >= 0 ? '+' : '' }}{{ v | percent: '1.1-1' }}</span>
+                      } @else { <span class="soft" title="Not enough saved history yet">–</span> }
+                    </td>
+                  }
+                  <td class="num" data-l="Volatility">{{ s.volatility3m !== null ? (s.volatility3m | percent: '1.0-0') : '–' }}</td>
+                  <td class="num" data-l="From 52-wk high">{{ s.fromHigh !== null ? (s.fromHigh | percent: '1.1-1') : '–' }}</td>
+                  <td class="num" data-l="Worst drop (1Y)">{{ s.maxDrawdown1y !== null ? (s.maxDrawdown1y | percent: '1.1-1') : '–' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="note">Volatility is how much the price typically swings in a year: about 20% is calm for a large stock, 50%+ is wild.</p>
+
+        @if (a.correlation.tickers.length > 1) {
+          <h3 class="corr-h">How your stocks move together</h3>
+          <p class="note">
+            Correlation of daily returns over the past year: 1 means they move in lockstep, 0 unrelated, negative opposite.
+            Stocks above about 0.7 behave like one bet.
+          </p>
+          <div class="scroll">
+            <table class="corr" aria-label="Correlation of daily returns">
+              <thead>
+                <tr><th></th>@for (t of a.correlation.tickers; track t) { <th scope="col">{{ t }}</th> }</tr>
+              </thead>
+              <tbody>
+                @for (row of a.correlation.matrix; track $index; let i = $index) {
+                  <tr>
+                    <th scope="row">{{ a.correlation.tickers[i] }}</th>
+                    @for (v of row; track $index; let j = $index) {
+                      <td [style]="i === j ? '' : corrStyle(v)"
+                          [title]="corrTitle(a.correlation.tickers[i], a.correlation.tickers[j], v, a.correlation.days[i][j])"
+                          [class.self]="i === j">
+                        {{ i === j ? '' : (v !== null ? (v | number: '1.2-2') : '–') }}
+                      </td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      } @else {
+        <p class="note">Add stocks to the watchlist to see their performance and risk here.</p>
+      }
+    } @else if (!analyticsError()) {
+      <p class="note">Calculating…</p>
+    }
+  </section>
+
   @if (selected(); as s) {
     <section class="panel detail" [attr.aria-label]="s.ticker + ' detail'">
       <div class="detail-head">

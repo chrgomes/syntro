@@ -1,8 +1,15 @@
-import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, throwError } from 'rxjs';
 
-import { PriceHistory, QuotesResponse, RefreshResult, WatchlistItem, WatchlistResponse } from './market.models';
+import {
+  MarketAnalytics,
+  PriceHistory,
+  QuotesResponse,
+  RefreshResult,
+  WatchlistItem,
+  WatchlistResponse,
+} from './market.models';
 
 /** Admin market dashboard API. The admin auth interceptor adds the Bearer token. */
 @Injectable({ providedIn: 'root' })
@@ -38,6 +45,15 @@ export class MarketApiService {
   history(ticker: string, period = '1y'): Observable<PriceHistory> {
     const params = new HttpParams().set('period', period);
     return this.wrap(this.http.get<PriceHistory>(`${this.base}/history/${encodeURIComponent(ticker)}`, { params }));
+  }
+
+  analytics(): Observable<MarketAnalytics> {
+    return this.wrap(this.http.get<MarketAnalytics>(`${this.base}/analytics`));
+  }
+
+  /** The research export (zip of Parquet files), with the server's file name. */
+  exportResearch(): Observable<HttpResponse<Blob>> {
+    return this.wrap(this.http.get(`${this.base}/export.zip`, { responseType: 'blob', observe: 'response' }));
   }
 
   private wrap<T>(req: Observable<T>): Observable<T> {

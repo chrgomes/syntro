@@ -15,6 +15,7 @@ syntro-app/
 │   │   ├── seed.py         categories, settings keys, first admin, optional sample articles
 │   │   ├── marketdata/     market data adapter: Yahoo provider, saved daily prices
 │   │   ├── predictor/      admin Predictor: engine, model input, run scoring
+│   │   ├── research/       DuckDB market analytics and Parquet research export
 │   │   └── routers/        public.py, contact.py, admin.py, predictor.py, market.py
 │   ├── migrations/     Alembic migrations (0001 = baseline schema, then one file per change)
 │   ├── .env.example    local settings (copy to backend/.env)
@@ -168,6 +169,13 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   (`MARKET_BENCHMARKS`, default SPY, QQQ, IWM).
 - Opening a stock shows a one-year candlestick chart with the pending forecast's range, recent forecasts, and
   a link to run a new one in the Predictor. Prices refresh on page load; if Yahoo is down, saved prices are used.
+- **Performance and risk**, computed with [DuckDB](https://duckdb.org) from saved prices: returns over 1 week,
+  1, 3 and 12 months and year to date, volatility, distance from the 52-week high, the worst drop of the past
+  year, and a correlation grid showing which stocks move together. DuckDB runs inside the API (no server to
+  install); MySQL stays the system of record.
+- **Export research data** downloads saved prices, forecasts, model versions and the watchlist as Parquet files,
+  readable by DuckDB, pandas, Excel Power Query and most data tools. From the command line:
+  `python -m app.research.export --out <folder>`. It's a research copy, not a database backup (see Backups).
 
 **Admin Predictor** (`/admin/predictor`, admin sign-in required, never shown on the public site):
 
@@ -228,3 +236,5 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET/POST/PATCH/DELETE | `/api/admin/market/watchlist[/{id}]` | Market dashboard watchlist |
 | POST | `/api/admin/market/refresh` | Fetch and save recent prices for the watchlist and benchmarks |
 | GET | `/api/admin/market/quotes?tickers=`, `/history/{ticker}?period=` | Live quotes, chart prices |
+| GET | `/api/admin/market/analytics` | Returns, volatility, drawdowns, correlations (DuckDB) |
+| GET | `/api/admin/market/export.zip` | Research data as Parquet files (DuckDB) |

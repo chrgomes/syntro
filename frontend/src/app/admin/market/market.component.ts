@@ -1,4 +1,4 @@
-import { CurrencyPipe, DatePipe, PercentPipe } from '@angular/common';
+import { CurrencyPipe, DatePipe, DecimalPipe, PercentPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -8,7 +8,15 @@ import { CandleForecast, CandlestickChartComponent } from '../predictor/componen
 import { Quote, RunSummary } from '../predictor/models';
 import { PredictorApiService } from '../predictor/predictor-api.service';
 import { MarketApiService } from './market-api.service';
-import { Benchmark, PriceHistory, SparkPoint, WatchlistItem, WatchlistResponse } from './market.models';
+import {
+  Benchmark,
+  MarketAnalytics,
+  PriceHistory,
+  SparkPoint,
+  TickerStats,
+  WatchlistItem,
+  WatchlistResponse,
+} from './market.models';
 import { SparklineComponent } from './sparkline.component';
 
 /** How often live quotes refresh while the page is open and visible. */
@@ -35,7 +43,7 @@ export const VERDICT_LABEL: Record<'good' | 'warn' | 'bad', string> = {
  */
 @Component({
   selector: 'app-market',
-  imports: [FormsModule, RouterLink, CurrencyPipe, DatePipe, PercentPipe, SparklineComponent, CandlestickChartComponent],
+  imports: [FormsModule, RouterLink, CurrencyPipe, DatePipe, DecimalPipe, PercentPipe, SparklineComponent, CandlestickChartComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './market.component.html',
   styleUrl: './market.component.css',
@@ -64,6 +72,17 @@ export class MarketComponent implements OnInit {
   readonly chartError = signal('');
   readonly recentRuns = signal<RunSummary[]>([]);
   editNote = '';
+
+  readonly analytics = signal<MarketAnalytics | null>(null);
+  readonly analyticsError = signal('');
+  readonly exporting = signal(false);
+  readonly returnColumns: { key: keyof TickerStats['returns']; label: string }[] = [
+    { key: '1w', label: '1W' },
+    { key: '1m', label: '1M' },
+    { key: '3m', label: '3M' },
+    { key: 'ytd', label: 'YTD' },
+    { key: '1y', label: '1Y' },
+  ];
 
   readonly items = computed(() => this.data()?.items ?? []);
   readonly benchmarks = computed(() => this.data()?.benchmarks ?? []);
@@ -125,6 +144,7 @@ export class MarketComponent implements OnInit {
         this.data.set(d);
         this.loading.set(false);
         this.watchQuotes();
+        this.loadAnalytics();
         then?.();
       },
       error: (e: Error) => {
@@ -166,6 +186,7 @@ export class MarketComponent implements OnInit {
         this.message.set(`${item.ticker} added, with ${item.saved?.days ?? 0} days of prices saved.`);
         this.data.update((d) => (d ? { ...d, items: [...d.items, item] } : d));
         this.watchQuotes();
+        this.loadAnalytics();
       },
       error: (e: Error) => {
         this.adding.set(false);
@@ -181,6 +202,7 @@ export class MarketComponent implements OnInit {
         if (this.selectedId() === item.id) this.selectedId.set(null);
         this.data.update((d) => (d ? { ...d, items: d.items.filter((i) => i.id !== item.id) } : d));
         this.message.set(`${item.ticker} removed from the watchlist.`);
+        this.loadAnalytics();
       },
       error: (e: Error) => this.error.set(e.message),
     });
@@ -213,6 +235,52 @@ export class MarketComponent implements OnInit {
         this.message.set(`Note for ${updated.ticker} saved.`);
       },
       error: (e: Error) => this.error.set(e.message),
+    });
+  }
+
+  loadAnalytics(): void {
+    this.api.analytics().subscribe({
+      next: (a) => {
+        this.analytics.set(a);
+        this.analyticsError.set('');
+      },
+      error: (e: Error) => this.analyticsError.set(e.message),
+    });
+  }
+
+  /** Background for a correlation cell: stronger colour for stronger links, red when negative. */
+  corrStyle(value: number | null): string {
+    if (value === null) return '';
+    const pct = Math.round(Math.min(1, Math.abs(value)) * 60);
+    const colour = value >= 0 ? 'var(--accent)' : 'var(--negative)';
+    return `background: color-mix(in srgb, ${colour} ${pct}%, transparent)`;
+  }
+
+  corrTitle(a: string, b: string, value: number | null, days: number | null): string {
+    if (a === b) return a;
+    if (value === null) return `${a} and ${b}: fewer than 30 shared trading days`;
+    return `${a} and ${b}: ${value.toFixed(2)} over ${days} shared trading days`;
+  }
+
+  /** Downloads the zip of Parquet files (the auth header rules out a plain link). */
+  exportResearch(): void {
+    this.exporting.set(true);
+    this.api.exportResearch().subscribe({
+      next: (res) => {
+        this.exporting.set(false);
+        const match = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '');
+        const url = URL.createObjectURL(res.body as Blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = match?.[1] ?? 'syntro-research.zip';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        this.message.set('Research data exported.');
+      },
+      error: (e: Error) => {
+        this.exporting.set(false);
+        this.error.set(e.message);
+      },
     });
   }
 
