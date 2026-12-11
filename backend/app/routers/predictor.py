@@ -35,7 +35,7 @@ from ..db import get_db
 from ..marketdata import MarketDataError, get_provider, market_data
 from ..models import AdminUser, ModelVersion, PredictionRun, WatchlistItem, now
 from ..predictor import batch, service
-from ..predictor.adapter import ModelVersionMismatch, get_predictor
+from ..predictor.adapter import ModelVersionMismatch, ensure_version, get_predictor
 from ..predictor.engine import read_csv_bytes, run_demo
 from ..predictor.lab import report as lab_report
 from ..predictor.store import save_run
@@ -241,6 +241,14 @@ def start_batch(user: AdminUser = Depends(require_admin), db: Session = Depends(
     tickers = [i.ticker for i in db.scalars(select(WatchlistItem).order_by(WatchlistItem.added_at, WatchlistItem.id))]
     if not tickers:
         raise HTTPException(400, "The watchlist is empty. Add stocks on the Market page first.")
+    # Record the model version here, committed, before the background thread starts: the thread then only
+    # reads it, so nothing it writes is pending while this request's session closes.
+    try:
+        ensure_version(db, get_predictor())
+        db.commit()
+    except ModelVersionMismatch as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc)) from exc
     snapshot, started = batch.start(tickers, user.id)
     return {**snapshot, "started": started}
 
