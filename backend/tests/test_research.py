@@ -110,6 +110,7 @@ def test_export_zip(client, tmp_path):
     client.post(BASE + "/watchlist", json={"ticker": "MSFT", "note": "it's \"quoted\""}, headers=h)
     run_id = client.get("/api/admin/predictor/live/MSFT", params={"market": "none", "period": "5y"},
                         headers=h).json()["runId"]
+    client.get(BASE + "/scores", headers=h)               # saves the day's score snapshots
     r = client.get(BASE + "/export.zip", headers=h)
     assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
     assert f'syntro-research-{date.today().isoformat()}.zip' in r.headers["content-disposition"]
@@ -117,7 +118,7 @@ def test_export_zip(client, tmp_path):
     zf = zipfile.ZipFile(io.BytesIO(r.content))
     names = sorted(n.split("/", 1)[1] for n in zf.namelist())
     assert names == ["README.txt", "model_versions.parquet", "prediction_runs.parquet", "price_bars.parquet",
-                     "watchlist.parquet"]
+                     "score_snapshots.parquet", "watchlist.parquet"]
     zf.extractall(tmp_path)
     folder = next(tmp_path.iterdir())
     con = duckdb.connect()
@@ -126,6 +127,10 @@ def test_export_zip(client, tmp_path):
     assert con.execute(f"SELECT typeof(day) FROM '{bars}' LIMIT 1").fetchone()[0] == "DATE"
     run = con.execute(f"SELECT id, model_version, result_json FROM '{folder / 'prediction_runs.parquet'}'").fetchone()
     assert run[0] == run_id and run[1] == "next-day 1.0.0" and '"forecast"' in run[2]
+    snap = con.execute(f"SELECT typeof(day), trend_score IS NOT NULL, weights_json "
+                       f"FROM '{folder / 'score_snapshots.parquet'}' WHERE ticker = 'MSFT'").fetchone()
+    assert snap[0] == "DATE" and snap[1] and '"trend": 20' in snap[2]
+    assert con.execute(f"SELECT confidence FROM '{folder / 'prediction_runs.parquet'}'").fetchone()[0] > 0.5
     note = con.execute(f"SELECT note FROM '{folder / 'watchlist.parquet'}'").fetchone()[0]
     assert note == 'it\'s "quoted"'
     con.close()

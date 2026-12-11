@@ -6,9 +6,14 @@
     </div>
     <div class="head-actions">
       <span class="soft updated" aria-live="polite">
-        @if (refreshing()) { Refreshing prices… } @else if (refreshedAt()) { Prices refreshed {{ refreshedAt() | date: 'HH:mm' }} }
+        @if (batchRunning()) { Forecasting {{ batchProgress() }}… }
+        @else if (refreshing()) { Refreshing prices… } @else if (refreshedAt()) { Prices refreshed {{ refreshedAt() | date: 'HH:mm' }} }
       </span>
       <button class="btn line sm" type="button" (click)="refresh()" [disabled]="refreshing()">Refresh</button>
+      <button class="btn line sm" type="button" (click)="forecastAll()" [disabled]="batchRunning() || !items().length"
+              title="Run a next-day forecast for every stock on the watchlist. Stocks already forecast from the latest close are skipped.">
+        {{ batchRunning() ? 'Forecasting…' : 'Forecast all' }}
+      </button>
       <a routerLink="../predictor" class="btn line sm">Predictor</a>
     </div>
   </div>
@@ -103,6 +108,98 @@
     </table>
   </div>
 
+  <section class="analytics scores" aria-labelledby="score-h">
+    <div class="section-head">
+      <div>
+        <h2 id="score-h">Opportunity scores</h2>
+        <p class="note">
+          A 0–100 summary of how each stock's recent behaviour lines up with a few well-known factors,
+          to help decide what to look at more closely. It describes the past; it is not a buy or sell signal.
+        </p>
+      </div>
+    </div>
+
+    @if (scoresError()) { <p class="err" role="alert">{{ scoresError() }}</p> }
+    @if (scores(); as sc) {
+      @if (scoreRows().length) {
+        <div class="scroll">
+          <table class="stack perf score-table">
+            <thead>
+              <tr>
+                <th>Stock</th>
+                <th>Score</th>
+                @for (f of sc.factors; track f.key) {
+                  <th class="num" [title]="f.help" [class.off]="f.key === 'forecast' && !sc.forecastFactor.on">{{ f.label }}</th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of scoreRows(); track r.ticker) {
+                <tr [class.bench-row]="r.benchmark">
+                  <td data-l="Stock"><span><b>{{ r.ticker }}</b>@if (r.benchmark) { <span class="soft"> benchmark</span> }</span></td>
+                  <td data-l="Score">
+                    @if (r.score !== null) {
+                      <span class="meter-wrap" [title]="'Weighted average of ' + r.factorsCounted + ' factors'">
+                        <span class="meter" role="meter" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="r.score | number: '1.0-0'"
+                              [attr.aria-label]="r.ticker + ' opportunity score'">
+                          <span class="fill" [style.width.%]="r.score"></span>
+                        </span>
+                        <b class="score-num">{{ r.score | number: '1.0-0' }}</b>
+                        <span class="band" [class]="'band b-' + r.band">{{ bandLabel[r.band!] }}</span>
+                      </span>
+                    } @else {
+                      <span class="soft" [title]="'Needs at least ' + sc.minFactors + ' factors with data; has ' + r.factorsCounted">Not enough data</span>
+                    }
+                  </td>
+                  @for (info of sc.factors; track info.key) {
+                    @let f = factor(r, info.key);
+                    <td class="num" [attr.data-l]="info.label" [title]="factorTitle(info, f, r)" [class.off]="!f?.weight">
+                      @if (f?.score != null) {
+                        <span><span class="fscore">{{ f!.score | number: '1.0-0' }}</span>
+                        <span class="sub soft">{{ factorValue(info, f, r) }}</span></span>
+                      } @else { <span class="soft">–</span> }
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="note forecast-state" [class.on]="sc.forecastFactor.on">
+          <b>Forecast factor {{ sc.forecastFactor.on ? 'on' : 'off' }}.</b> {{ sc.forecastFactor.reason }}
+          @if (!sc.forecastFactor.on) { <a routerLink="/admin/predictor/lab">Performance Lab</a> }
+        </p>
+        <p class="note">
+          Each factor scores 0–100 on a fixed scale, so a score means the same thing whatever else you watch.
+          {{ sc.bands.strong }}+ is strong, under {{ sc.bands.weak }} is weak. Hover a number for its raw value and its share of the score.
+          The day's first score for each stock is kept for the research export.
+        </p>
+
+        <details class="weights">
+          <summary>Factor weights</summary>
+          <form class="weights-form" (ngSubmit)="saveWeights()">
+            @for (f of sc.factors; track f.key) {
+              <label class="weight">
+                <span class="w-label">{{ f.label }} <span class="soft">{{ weightShare(f.key) }}</span></span>
+                <input type="number" min="0" max="100" step="1" [name]="'w-' + f.key" [(ngModel)]="weightDraft[f.key]" required />
+                <span class="w-help soft">{{ f.help }}</span>
+              </label>
+            }
+            <div class="weights-actions">
+              <button class="btn sm" type="submit" [disabled]="savingWeights()">{{ savingWeights() ? 'Saving…' : 'Save weights' }}</button>
+              <button class="btn line sm" type="button" (click)="saveWeights(true)" [disabled]="savingWeights()">Reset to defaults</button>
+              @if (weightsError()) { <span class="err" role="alert">{{ weightsError() }}</span> }
+            </div>
+          </form>
+        </details>
+      } @else {
+        <p class="note">Add stocks to the watchlist to score them here.</p>
+      }
+    } @else if (!scoresError()) {
+      <p class="note">Calculating…</p>
+    }
+  </section>
+
   <section class="analytics" aria-labelledby="perf-h">
     <div class="section-head">
       <div>
@@ -113,7 +210,7 @@
         </p>
       </div>
       <button class="btn line sm" type="button" (click)="exportResearch()" [disabled]="exporting()"
-              title="Saved prices, forecasts, model versions and watchlist as Parquet files">
+              title="Saved prices, forecasts, model versions, watchlist and score snapshots as Parquet files">
         {{ exporting() ? 'Exporting…' : 'Export research data' }}
       </button>
     </div>

@@ -73,6 +73,9 @@ def test_report_scores_dedupes_and_counts():
     assert [g["label"] for g in r["byTicker"]] == ["AAA", "BBB"]
     assert r["byMonth"][0]["key"] == "2026-11"
     assert sum(b["scored"] for b in r["calibration"]) == 2
+    t = r["timeline"]                                               # running record, in forecast-day order
+    assert [p["n"] for p in t] == [1, 2] and [p["rate"] for p in t] == [1.0, 0.5]
+    assert t[1]["low"] < 0.5 < t[1]["high"]
 
 
 def test_assessment_with_enough_forecasts():

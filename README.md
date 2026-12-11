@@ -167,6 +167,12 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 - Live quotes (refreshed every minute while the page is open), today's change, a three-month trend line, the
   latest forecast and how it did, and each stock's track record. Benchmarks across the top
   (`MARKET_BENCHMARKS`, default SPY, QQQ, IWM).
+- **Forecast all** runs a next-day forecast for every stock on the watchlist, in the background, with progress
+  shown at the top of the page; it takes several seconds a stock. Canadian listings (`.TO`, `.V`) are compared
+  with the TSX Composite, the rest with SPY. A stock already forecast from the latest close by the current
+  model version is skipped. Running it after each close is the quickest way to build the Performance Lab's
+  record. The batch's progress is kept in memory, so it assumes the API runs as one process (as it does
+  locally); a restart forgets the progress but never the saved forecasts.
 - Opening a stock shows a one-year candlestick chart with the pending forecast's range, recent forecasts, and
   a link to run a new one in the Predictor. Prices refresh on page load; if Yahoo is down, saved prices are used.
 - **Performance and risk**, computed with [DuckDB](https://duckdb.org) from saved prices: returns over 1 week,
@@ -181,7 +187,13 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   SPY, with drawdowns, monthly returns, rolling Sharpe and beta, and some 50 more statistics. It takes a few
   seconds to build. The page runs no scripts and loads nothing from outside. QuantStats works out CAGR from
   trading days, so its figure can differ a little from the dashboard's growth per year.
-- **Export research data** downloads saved prices, forecasts, model versions and the watchlist as Parquet files,
+- **Opportunity scores** rank the watchlist (and benchmarks) 0–100 from six factors, each on a fixed scale so a
+  score means the same thing whatever else is watched: trend (close vs 200-day average), 12-month momentum,
+  Sharpe, calm (3-month volatility), resilience (worst drop of the year) and the latest forecast. The forecast
+  factor carries no weight until the Performance Lab finds the current model calls direction better than a coin
+  flip. Weights are editable (renormalized over the factors with data; at least 3 are needed for a score). The
+  day's first score per stock is kept in `score_snapshots`. A research aid for what to look at, not a signal.
+- **Export research data** downloads saved prices, forecasts, model versions, the watchlist and score snapshots as Parquet files,
   readable by DuckDB, pandas, Excel Power Query and most data tools. From the command line:
   `python -m app.research.export --out <folder>`. It's a research copy, not a database backup (see Backups).
 
@@ -210,6 +222,8 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   - how often the direction was right, against a coin flip and against always calling "up";
   - how often a forecast was closer than "no change", and the average miss against "no change" (skill);
   - how often the real close landed inside the 95% range;
+  - a chart of the running share of direction calls that were right, with its margin of error, against a
+    coin flip: while the band still covers 50%, the record can't be told apart from luck;
   - whether stated confidence matches how often the forecasts were right (calibration);
   - breakdowns by stock, model version, headline model, walk-forward verdict and month.
   Each rate shows its 95% margin of error, and the page gives no verdict until 20 forecasts are scored.
@@ -255,10 +269,13 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET/PATCH | `/api/admin/predictor/runs[/{id}]?archived=&model_version_id=` | Forecast history, review, notes, archive |
 | GET | `/api/admin/predictor/model-versions` | Model versions with their track records |
 | POST | `/api/admin/predictor/runs/check` | Score due runs against real closes |
+| POST/GET | `/api/admin/predictor/batch` | Forecast every watched stock in the background / its progress |
 | GET | `/api/admin/predictor/lab?ticker=&model_version_id=&since=&until=` | Performance Lab report |
 | GET/POST/PATCH/DELETE | `/api/admin/market/watchlist[/{id}]` | Market dashboard watchlist |
 | POST | `/api/admin/market/refresh` | Fetch and save recent prices for the watchlist and benchmarks |
 | GET | `/api/admin/market/quotes?tickers=`, `/history/{ticker}?period=` | Live quotes, chart prices |
 | GET | `/api/admin/market/analytics` | Returns, volatility, drawdowns, correlations (DuckDB); Sharpe, Sortino, beta, win rate, CAGR (QuantStats) |
+| GET | `/api/admin/market/scores` | Opportunity scores; saves the day's first snapshot per stock |
+| PUT | `/api/admin/market/scores/weights` | Change the factor weights (0–100 each), returns the new scores |
 | GET | `/api/admin/market/export.zip` | Research data as Parquet files (DuckDB) |
 | GET | `/api/admin/market/report/{ticker}` | Full QuantStats report vs SPY (HTML) |

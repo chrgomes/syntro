@@ -7,6 +7,7 @@ import {
   PriceHistory,
   QuotesResponse,
   RefreshResult,
+  ScoresResponse,
   WatchlistItem,
   WatchlistResponse,
 } from './market.models';
@@ -49,6 +50,15 @@ export class MarketApiService {
 
   analytics(): Observable<MarketAnalytics> {
     return this.wrap(this.http.get<MarketAnalytics>(`${this.base}/analytics`));
+  }
+
+  /** Opportunity scores for the watchlist and benchmarks (saves the day's first snapshot). */
+  scores(): Observable<ScoresResponse> {
+    return this.wrap(this.http.get<ScoresResponse>(`${this.base}/scores`));
+  }
+
+  saveScoreWeights(weights: Record<string, number>): Observable<ScoresResponse> {
+    return this.wrap(this.http.put<ScoresResponse>(`${this.base}/scores/weights`, { weights }));
   }
 
   /** The research export (zip of Parquet files), with the server's file name. */

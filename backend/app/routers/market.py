@@ -11,6 +11,8 @@ history, live quotes, and the latest forecast for each stock. Admin sign-in requ
   GET    /api/admin/market/history/{ticker}      daily bars for a chart (saved as they're fetched)
   GET    /api/admin/market/analytics             returns, volatility, drawdowns, correlations (DuckDB)
   GET    /api/admin/market/export.zip            research data as Parquet files (DuckDB)
+  GET    /api/admin/market/scores                opportunity scores (saves the day's first snapshot)
+  PUT    /api/admin/market/scores/weights        change the factor weights
   GET    /api/admin/market/report/{ticker}       full QuantStats report vs the first benchmark (HTML)
 """
 from __future__ import annotations
@@ -31,6 +33,7 @@ from ..marketdata import MarketDataError, get_provider, market_data, validate_ti
 from ..models import PredictionRun, WatchlistItem, now
 from ..predictor import service
 from ..research.export import export_zip
+from ..research import scoring
 from ..research.quant import CSP as REPORT_CSP, ReportError, risk_metrics, tearsheet_html
 from ..research.stats import market_stats
 from ..security import require_admin
@@ -51,6 +54,10 @@ class WatchlistIn(BaseModel):
 
 class WatchlistPatch(BaseModel):
     note: str = Field(max_length=300)
+
+
+class WeightsIn(BaseModel):
+    weights: dict[str, int]
 
 
 # ---------- helpers ----------
@@ -245,6 +252,36 @@ def analytics(db: Session = Depends(get_db)):
         s["risk"] = risk.get(s["ticker"])
     result["betaBenchmark"] = beta_vs
     return result
+
+
+def _scores(db: Session) -> dict:
+    watched = [i.ticker for i in db.scalars(select(WatchlistItem).order_by(WatchlistItem.added_at, WatchlistItem.id))]
+    benchmarks = [t for t in _benchmarks() if t not in watched]
+    result = scoring.compute(db, watched + benchmarks)
+    for row in result["scores"]:
+        row["benchmark"] = row["ticker"] in benchmarks
+    result["snapshotsAdded"] = scoring.snapshot(db, result)
+    return result
+
+
+@router.get("/scores")
+def scores(db: Session = Depends(get_db)):
+    """Opportunity scores for the watchlist, then the benchmarks, from saved data only."""
+    return _scores(db)
+
+
+@router.put("/scores/weights")
+def set_score_weights(body: WeightsIn, db: Session = Depends(get_db)):
+    unknown = set(body.weights) - set(scoring.FACTOR_KEYS)
+    if unknown:
+        raise HTTPException(422, f"Unknown factor: {', '.join(sorted(unknown))}")
+    if any(not 0 <= w <= 100 for w in body.weights.values()):
+        raise HTTPException(422, "Weights must be between 0 and 100.")
+    merged = {**scoring.get_weights(db), **body.weights}
+    if not any(w for k, w in merged.items() if k != "forecast"):
+        raise HTTPException(422, "At least one factor other than the forecast needs a weight above 0.")
+    scoring.set_weights(db, merged)
+    return _scores(db)
 
 
 @router.get("/export.zip")

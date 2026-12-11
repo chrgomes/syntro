@@ -124,3 +124,49 @@ export interface MarketAnalytics {
   /** What beta is measured against (the first benchmark), or null if none is set. */
   betaBenchmark: string | null;
 }
+
+export type ScoreBand = 'strong' | 'mixed' | 'weak';
+
+export interface ScoreFactorInfo {
+  key: string;
+  label: string;
+  help: string;
+  /** Value scoring 0 and value scoring 100 (lo > hi when lower is better). */
+  lo: number;
+  hi: number;
+  unit: 'pct' | 'ratio' | 'signed';
+  defaultWeight: number;
+}
+
+export interface ScoreFactor {
+  key: string;
+  value: number | null;
+  /** 0-100, null without data. */
+  score: number | null;
+  /** The weight used: 0 for the forecast until the Lab shows an edge. */
+  weight: number;
+  /** This factor's share of the final score. */
+  points: number | null;
+}
+
+export interface ScoreRow {
+  ticker: string;
+  score: number | null;
+  band: ScoreBand | null;
+  factorsCounted: number;
+  lastDay: string | null;
+  lastClose: number | null;
+  benchmark: boolean;
+  factors: ScoreFactor[];
+  forecast: { runId: number; direction: 'up' | 'down' | 'flat'; confidence: number; value: number } | null;
+}
+
+export interface ScoresResponse {
+  factors: ScoreFactorInfo[];
+  weights: Record<string, number>;
+  forecastFactor: { on: boolean; reason: string };
+  bands: { strong: number; weak: number };
+  minFactors: number;
+  scores: ScoreRow[];
+  snapshotsAdded: number;
+}

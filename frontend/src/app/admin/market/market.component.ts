@@ -5,13 +5,18 @@ import { RouterLink } from '@angular/router';
 import { Subscription, catchError, filter, of, switchMap, timer } from 'rxjs';
 
 import { CandleForecast, CandlestickChartComponent } from '../predictor/components/candlestick-chart/candlestick-chart.component';
-import { Quote, RunSummary } from '../predictor/models';
+import { Batch, Quote, RunSummary } from '../predictor/models';
 import { PredictorApiService } from '../predictor/predictor-api.service';
 import { MarketApiService } from './market-api.service';
 import {
   Benchmark,
   MarketAnalytics,
   PriceHistory,
+  ScoreBand,
+  ScoreFactor,
+  ScoreFactorInfo,
+  ScoreRow,
+  ScoresResponse,
   SparkPoint,
   TickerStats,
   WatchlistItem,
@@ -29,6 +34,8 @@ const BENCHMARK_NAMES: Record<string, string> = {
   DIA: 'Dow Jones',
   '^GSPTSE': 'TSX Composite',
 };
+
+export const BAND_LABEL: Record<ScoreBand, string> = { strong: 'Strong', mixed: 'Mixed', weak: 'Weak' };
 
 export const VERDICT_LABEL: Record<'good' | 'warn' | 'bad', string> = {
   good: 'Edge confirmed',
@@ -60,6 +67,16 @@ export class MarketComponent implements OnInit {
   readonly loading = signal(true);
   readonly refreshing = signal(false);
   readonly refreshedAt = signal<string | null>(null);
+  readonly batch = signal<Batch | null>(null);
+  readonly batchRunning = computed(() => !!this.batch()?.running);
+  /** "SHOP.TO (2 of 5)" while a batch runs. */
+  readonly batchProgress = computed(() => {
+    const b = this.batch();
+    if (!b?.running) return '';
+    const i = b.items.findIndex((x) => x.status === 'running' || x.status === 'queued');
+    return i < 0 ? '' : `${b.items[i].ticker} (${i + 1} of ${b.items.length})`;
+  });
+  private batchSub?: Subscription;
   readonly error = signal('');
   readonly message = signal('');
 
@@ -86,6 +103,20 @@ export class MarketComponent implements OnInit {
     { key: '1y', label: '1Y' },
   ];
 
+  readonly scores = signal<ScoresResponse | null>(null);
+  readonly scoresError = signal('');
+  readonly bandLabel = BAND_LABEL;
+  /** The weights being edited, by factor key. */
+  weightDraft: Record<string, number> = {};
+  readonly savingWeights = signal(false);
+  readonly weightsError = signal('');
+  /** Watched stocks by score (no score last), then the benchmarks. */
+  readonly scoreRows = computed(() => {
+    const rows = this.scores()?.scores ?? [];
+    const by = (a: ScoreRow, b: ScoreRow) => (b.score ?? -1) - (a.score ?? -1);
+    return [...rows.filter((r) => !r.benchmark).sort(by), ...rows.filter((r) => r.benchmark).sort(by)];
+  });
+
   readonly items = computed(() => this.data()?.items ?? []);
   readonly benchmarks = computed(() => this.data()?.benchmarks ?? []);
   readonly selected = computed(() => this.items().find((i) => i.id === this.selectedId()) ?? null);
@@ -106,11 +137,55 @@ export class MarketComponent implements OnInit {
   });
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.quoteSub?.unsubscribe());
+    inject(DestroyRef).onDestroy(() => {
+      this.quoteSub?.unsubscribe();
+      this.batchSub?.unsubscribe();
+    });
   }
 
   ngOnInit(): void {
     this.load(() => this.refresh());
+    // Pick up a batch still running from an earlier visit
+    this.predictor.batch().subscribe({ next: ({ batch }) => batch?.running && this.followBatch(batch), error: () => {} });
+  }
+
+  /** Forecasts every watched stock in the background, then shows how it went. */
+  forecastAll(): void {
+    this.error.set('');
+    this.message.set('');
+    this.predictor.startBatch().subscribe({
+      next: (b) => this.followBatch(b),
+      error: (e: Error) => this.error.set(e.message),
+    });
+  }
+
+  private followBatch(start: Batch): void {
+    this.batch.set(start);
+    this.batchSub?.unsubscribe();
+    this.batchSub = timer(1500, 1500)
+      .pipe(switchMap(() => this.predictor.batch().pipe(catchError(() => of(null)))))
+      .subscribe((r) => {
+        const b = r?.batch;
+        if (!b || b.id !== start.id) return;
+        this.batch.set(b);
+        if (b.running) return;
+        this.batchSub?.unsubscribe();
+        this.reportBatch(b);
+        this.load();
+      });
+  }
+
+  private reportBatch(b: Batch): void {
+    if (b.error) {
+      this.error.set(b.error);
+      return;
+    }
+    const c = b.counts;
+    const parts = [`${c.saved} new forecast${c.saved === 1 ? '' : 's'} saved`];
+    if (c.skipped) parts.push(`${c.skipped} already forecast from the latest close`);
+    this.message.set(parts.join(' · ') + '. They can be scored after the next close, in the Performance Lab.');
+    const failed = b.items.filter((i) => i.status === 'failed');
+    if (failed.length) this.error.set(`Couldn't forecast ${failed.map((f) => `${f.ticker} (${f.message})`).join(', ')}.`);
   }
 
   benchmarkName(b: Benchmark): string {
@@ -248,6 +323,77 @@ export class MarketComponent implements OnInit {
       },
       error: (e: Error) => this.analyticsError.set(e.message),
     });
+    this.loadScores();
+  }
+
+  loadScores(): void {
+    this.api.scores().subscribe({
+      next: (s) => this.setScores(s),
+      error: (e: Error) => this.scoresError.set(e.message),
+    });
+  }
+
+  private setScores(s: ScoresResponse): void {
+    this.scores.set(s);
+    this.scoresError.set('');
+    this.weightDraft = { ...s.weights };
+  }
+
+  /** Each factor's share of the total weight, as the editor's live preview ("25%"). */
+  weightShare(key: string): string {
+    const s = this.scores();
+    if (!s) return '';
+    const counts = (k: string) => k !== 'forecast' || s.forecastFactor.on;
+    const total = s.factors.reduce((t, f) => t + (counts(f.key) ? Number(this.weightDraft[f.key]) || 0 : 0), 0);
+    if (!counts(key)) return 'off';
+    return total ? `${Math.round(((Number(this.weightDraft[key]) || 0) / total) * 100)}%` : '–';
+  }
+
+  saveWeights(defaults = false): void {
+    const s = this.scores();
+    if (!s) return;
+    const weights = defaults
+      ? Object.fromEntries(s.factors.map((f) => [f.key, f.defaultWeight]))
+      : Object.fromEntries(s.factors.map((f) => [f.key, Math.round(Number(this.weightDraft[f.key]) || 0)]));
+    this.savingWeights.set(true);
+    this.weightsError.set('');
+    this.api.saveScoreWeights(weights).subscribe({
+      next: (r) => {
+        this.savingWeights.set(false);
+        this.setScores(r);
+        this.message.set(defaults ? 'Score weights reset to the defaults.' : 'Score weights saved.');
+      },
+      error: (e: Error) => {
+        this.savingWeights.set(false);
+        this.weightsError.set(e.message);
+      },
+    });
+  }
+
+  factor(row: ScoreRow, key: string): ScoreFactor | undefined {
+    return row.factors.find((f) => f.key === key);
+  }
+
+  /** The factor's own number, in its unit: "+8.2%", "1.35", "Up 62%". */
+  factorValue(info: ScoreFactorInfo, f: ScoreFactor | undefined, row: ScoreRow): string {
+    if (!f || f.value === null) return '';
+    if (info.key === 'forecast' && row.forecast) {
+      const dir = { up: 'Up', down: 'Down', flat: 'Flat' }[row.forecast.direction];
+      return `${dir} ${Math.round(row.forecast.confidence * 100)}%`;
+    }
+    if (info.unit === 'ratio') return f.value.toFixed(2);
+    const pct = (f.value * 100).toFixed(Math.abs(f.value) < 0.1 ? 1 : 0);
+    return info.key === 'calm' ? `${pct}%` : `${f.value > 0 ? '+' : ''}${pct}%`;
+  }
+
+  factorTitle(info: ScoreFactorInfo, f: ScoreFactor | undefined, row: ScoreRow): string {
+    if (!f || f.score === null) {
+      return info.key === 'forecast'
+        ? `No forecast from the ${row.lastDay ?? 'latest'} close by the current model yet`
+        : 'Not enough saved history yet';
+    }
+    const points = f.points !== null ? `, ${f.points.toFixed(1)} points of the score` : ', not counted';
+    return `${info.label}: ${this.factorValue(info, f, row)} scores ${Math.round(f.score)} of 100${points}`;
   }
 
   /** Background for a correlation cell: stronger colour for stronger links, red when negative. */

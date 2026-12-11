@@ -264,11 +264,23 @@ export interface CalibrationBin {
   hitHigh: number | null;
 }
 
+/** One scored forecast in date order, with the running direction hit rate up to it. */
+export interface LabTimelinePoint {
+  date: string;
+  ticker: string;
+  hit: boolean;
+  n: number;
+  rate: number;
+  low: number;
+  high: number;
+}
+
 export interface LabReport {
   counts: { runs: number; repeatsSkipped: number; scored: number; awaitingClose: number; upcoming: number; uploads: number };
   summary: LabSummary;
   assessment: LabAssessment;
   calibration: CalibrationBin[];
+  timeline: LabTimelinePoint[];
   byTicker: LabGroup[];
   byModelVersion: LabGroup[];
   byModel: LabGroup[];
@@ -283,4 +295,32 @@ export interface LabFilters {
   modelVersionId?: number;
   since?: string;
   until?: string;
+}
+
+export type BatchStatus = 'queued' | 'running' | 'saved' | 'skipped' | 'failed';
+
+export interface BatchItem {
+  ticker: string;
+  market: string;
+  status: BatchStatus;
+  message: string;
+  runId: number | null;
+  nextDate: string | null;
+  forecast: number | null;
+  lastClose: number | null;
+  direction: 'up' | 'down' | 'flat' | null;
+  confidence: number | null;
+}
+
+/** A "Forecast the watchlist" batch: one live forecast per watched stock, run in the background. */
+export interface Batch {
+  id: string;
+  startedAt: string;
+  finishedAt: string | null;
+  running: boolean;
+  error: string;
+  counts: Record<BatchStatus, number>;
+  items: BatchItem[];
+  /** Only on start: false when a batch was already running and this is it. */
+  started?: boolean;
 }
