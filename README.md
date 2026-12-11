@@ -167,6 +167,12 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 - Live quotes (refreshed every minute while the page is open), today's change, a three-month trend line, the
   latest forecast and how it did, and each stock's track record. Benchmarks across the top
   (`MARKET_BENCHMARKS`, default SPY, QQQ, IWM).
+- **Forecast all** runs a next-day forecast for every stock on the watchlist, in the background, with progress
+  shown at the top of the page; it takes several seconds a stock. Canadian listings (`.TO`, `.V`) are compared
+  with the TSX Composite, the rest with SPY. A stock already forecast from the latest close by the current
+  model version is skipped. Running it after each close is the quickest way to build the Performance Lab's
+  record. The batch's progress is kept in memory, so it assumes the API runs as one process (as it does
+  locally); a restart forgets the progress but never the saved forecasts.
 - Opening a stock shows a one-year candlestick chart with the pending forecast's range, recent forecasts, and
   a link to run a new one in the Predictor. Prices refresh on page load; if Yahoo is down, saved prices are used.
 - **Performance and risk**, computed with [DuckDB](https://duckdb.org) from saved prices: returns over 1 week,
@@ -255,6 +261,7 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET/PATCH | `/api/admin/predictor/runs[/{id}]?archived=&model_version_id=` | Forecast history, review, notes, archive |
 | GET | `/api/admin/predictor/model-versions` | Model versions with their track records |
 | POST | `/api/admin/predictor/runs/check` | Score due runs against real closes |
+| POST/GET | `/api/admin/predictor/batch` | Forecast every watched stock in the background / its progress |
 | GET | `/api/admin/predictor/lab?ticker=&model_version_id=&since=&until=` | Performance Lab report |
 | GET/POST/PATCH/DELETE | `/api/admin/market/watchlist[/{id}]` | Market dashboard watchlist |
 | POST | `/api/admin/market/refresh` | Fetch and save recent prices for the watchlist and benchmarks |

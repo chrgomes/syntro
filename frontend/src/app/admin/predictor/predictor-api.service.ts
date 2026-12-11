@@ -4,6 +4,7 @@ import { Observable, catchError, throwError } from 'rxjs';
 
 import {
   ArchiveFilter,
+  Batch,
   CheckResult,
   HistoryPeriod,
   LabFilters,
@@ -78,6 +79,15 @@ export class PredictorApiService {
     if (f.since) params = params.set('since', f.since);
     if (f.until) params = params.set('until', f.until);
     return this.wrap(this.http.get<LabReport>(`${this.base}/lab`, { params }));
+  }
+
+  /** Starts forecasting every watched stock (or returns the batch already running). */
+  startBatch(): Observable<Batch> {
+    return this.wrap(this.http.post<Batch>(`${this.base}/batch`, {}));
+  }
+
+  batch(): Observable<{ batch: Batch | null }> {
+    return this.wrap(this.http.get<{ batch: Batch | null }>(`${this.base}/batch`));
   }
 
   checkActuals(): Observable<CheckResult> {

@@ -6,9 +6,14 @@
     </div>
     <div class="head-actions">
       <span class="soft updated" aria-live="polite">
-        @if (refreshing()) { Refreshing prices… } @else if (refreshedAt()) { Prices refreshed {{ refreshedAt() | date: 'HH:mm' }} }
+        @if (batchRunning()) { Forecasting {{ batchProgress() }}… }
+        @else if (refreshing()) { Refreshing prices… } @else if (refreshedAt()) { Prices refreshed {{ refreshedAt() | date: 'HH:mm' }} }
       </span>
       <button class="btn line sm" type="button" (click)="refresh()" [disabled]="refreshing()">Refresh</button>
+      <button class="btn line sm" type="button" (click)="forecastAll()" [disabled]="batchRunning() || !items().length"
+              title="Run a next-day forecast for every stock on the watchlist. Stocks already forecast from the latest close are skipped.">
+        {{ batchRunning() ? 'Forecasting…' : 'Forecast all' }}
+      </button>
       <a routerLink="../predictor" class="btn line sm">Predictor</a>
     </div>
   </div>

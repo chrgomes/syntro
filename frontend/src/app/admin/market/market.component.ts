@@ -5,7 +5,7 @@ import { RouterLink } from '@angular/router';
 import { Subscription, catchError, filter, of, switchMap, timer } from 'rxjs';
 
 import { CandleForecast, CandlestickChartComponent } from '../predictor/components/candlestick-chart/candlestick-chart.component';
-import { Quote, RunSummary } from '../predictor/models';
+import { Batch, Quote, RunSummary } from '../predictor/models';
 import { PredictorApiService } from '../predictor/predictor-api.service';
 import { MarketApiService } from './market-api.service';
 import {
@@ -60,6 +60,16 @@ export class MarketComponent implements OnInit {
   readonly loading = signal(true);
   readonly refreshing = signal(false);
   readonly refreshedAt = signal<string | null>(null);
+  readonly batch = signal<Batch | null>(null);
+  readonly batchRunning = computed(() => !!this.batch()?.running);
+  /** "SHOP.TO (2 of 5)" while a batch runs. */
+  readonly batchProgress = computed(() => {
+    const b = this.batch();
+    if (!b?.running) return '';
+    const i = b.items.findIndex((x) => x.status === 'running' || x.status === 'queued');
+    return i < 0 ? '' : `${b.items[i].ticker} (${i + 1} of ${b.items.length})`;
+  });
+  private batchSub?: Subscription;
   readonly error = signal('');
   readonly message = signal('');
 
@@ -106,11 +116,55 @@ export class MarketComponent implements OnInit {
   });
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.quoteSub?.unsubscribe());
+    inject(DestroyRef).onDestroy(() => {
+      this.quoteSub?.unsubscribe();
+      this.batchSub?.unsubscribe();
+    });
   }
 
   ngOnInit(): void {
     this.load(() => this.refresh());
+    // Pick up a batch still running from an earlier visit
+    this.predictor.batch().subscribe({ next: ({ batch }) => batch?.running && this.followBatch(batch), error: () => {} });
+  }
+
+  /** Forecasts every watched stock in the background, then shows how it went. */
+  forecastAll(): void {
+    this.error.set('');
+    this.message.set('');
+    this.predictor.startBatch().subscribe({
+      next: (b) => this.followBatch(b),
+      error: (e: Error) => this.error.set(e.message),
+    });
+  }
+
+  private followBatch(start: Batch): void {
+    this.batch.set(start);
+    this.batchSub?.unsubscribe();
+    this.batchSub = timer(1500, 1500)
+      .pipe(switchMap(() => this.predictor.batch().pipe(catchError(() => of(null)))))
+      .subscribe((r) => {
+        const b = r?.batch;
+        if (!b || b.id !== start.id) return;
+        this.batch.set(b);
+        if (b.running) return;
+        this.batchSub?.unsubscribe();
+        this.reportBatch(b);
+        this.load();
+      });
+  }
+
+  private reportBatch(b: Batch): void {
+    if (b.error) {
+      this.error.set(b.error);
+      return;
+    }
+    const c = b.counts;
+    const parts = [`${c.saved} new forecast${c.saved === 1 ? '' : 's'} saved`];
+    if (c.skipped) parts.push(`${c.skipped} already forecast from the latest close`);
+    this.message.set(parts.join(' · ') + '. They can be scored after the next close, in the Performance Lab.');
+    const failed = b.items.filter((i) => i.status === 'failed');
+    if (failed.length) this.error.set(`Couldn't forecast ${failed.map((f) => `${f.ticker} (${f.message})`).join(', ')}.`);
   }
 
   benchmarkName(b: Benchmark): string {

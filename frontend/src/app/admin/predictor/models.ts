@@ -284,3 +284,31 @@ export interface LabFilters {
   since?: string;
   until?: string;
 }
+
+export type BatchStatus = 'queued' | 'running' | 'saved' | 'skipped' | 'failed';
+
+export interface BatchItem {
+  ticker: string;
+  market: string;
+  status: BatchStatus;
+  message: string;
+  runId: number | null;
+  nextDate: string | null;
+  forecast: number | null;
+  lastClose: number | null;
+  direction: 'up' | 'down' | 'flat' | null;
+  confidence: number | null;
+}
+
+/** A "Forecast the watchlist" batch: one live forecast per watched stock, run in the background. */
+export interface Batch {
+  id: string;
+  startedAt: string;
+  finishedAt: string | null;
+  running: boolean;
+  error: string;
+  counts: Record<BatchStatus, number>;
+  items: BatchItem[];
+  /** Only on start: false when a batch was already running and this is it. */
+  started?: boolean;
+}

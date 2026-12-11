@@ -13,6 +13,8 @@ Research tool only, admin sign-in required.
   GET    /api/admin/predictor/runs/{id}         one run with its full dashboard payload
   PATCH  /api/admin/predictor/runs/{id}         review status, notes, archive / restore
   POST   /api/admin/predictor/runs/check        fill in real closes for due live runs
+  POST   /api/admin/predictor/batch             forecast every watched stock, in the background
+  GET    /api/admin/predictor/batch             progress of the current or last batch
   GET    /api/admin/predictor/lab               Performance Lab: accuracy, calibration, breakdowns
 
 Runs are permanent: there is no delete. Archiving hides a run from the default list but
@@ -31,11 +33,12 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..marketdata import MarketDataError, get_provider, market_data
-from ..models import AdminUser, ModelVersion, PredictionRun, now
-from ..predictor import service
-from ..predictor.adapter import ModelVersionMismatch, ensure_version, get_predictor, tag
+from ..models import AdminUser, ModelVersion, PredictionRun, WatchlistItem, now
+from ..predictor import batch, service
+from ..predictor.adapter import ModelVersionMismatch, get_predictor
 from ..predictor.engine import read_csv_bytes, run_demo
 from ..predictor.lab import report as lab_report
+from ..predictor.store import save_run
 from ..predictor.market_data import alpha_vantage_key, load_live_data
 from ..security import require_admin
 
@@ -120,16 +123,11 @@ def _predict(stock, market, source: str) -> dict:
 
 def _save(db: Session, user: AdminUser, result: dict, label: str) -> dict:
     try:
-        version = ensure_version(db, get_predictor())
+        _, payload = save_run(db, user.id, result, label)
     except ModelVersionMismatch as exc:
         db.rollback()
         raise HTTPException(409, str(exc)) from exc
-    result = tag(result, version)
-    range_z = float(version.settings.get("rangeZ") or 1.96)
-    run = PredictionRun(**service.run_fields(result, label, range_z), model_version_id=version.id, created_by_id=user.id)
-    db.add(run)
-    db.commit()
-    return {**result, "runId": run.id}
+    return payload
 
 
 # ---------- predictions ----------
@@ -237,6 +235,21 @@ def model_versions(db: Session = Depends(get_db)):
 
 
 # ---------- history ----------
+@router.post("/batch", status_code=202)
+def start_batch(user: AdminUser = Depends(require_admin), db: Session = Depends(get_db)):
+    """Forecast every stock on the watchlist. Returns the running batch if one is under way."""
+    tickers = [i.ticker for i in db.scalars(select(WatchlistItem).order_by(WatchlistItem.added_at, WatchlistItem.id))]
+    if not tickers:
+        raise HTTPException(400, "The watchlist is empty. Add stocks on the Market page first.")
+    snapshot, started = batch.start(tickers, user.id)
+    return {**snapshot, "started": started}
+
+
+@router.get("/batch", dependencies=auth)
+def batch_status():
+    return {"batch": batch.current()}
+
+
 @router.get("/lab", dependencies=auth)
 def lab(
     ticker: str | None = Query(default=None, max_length=15),

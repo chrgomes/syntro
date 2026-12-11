@@ -51,7 +51,7 @@
       <p>
         {{ c.scored }} of the {{ r.minToJudge }} scored forecasts needed. With fewer, even a model with no edge often looks good or bad by luck.
         @if (c.awaitingClose) { {{ c.awaitingClose }} past forecast{{ c.awaitingClose === 1 ? ' is' : 's are' }} waiting: try <b>Check real closes</b>. }
-        @else { Keep forecasting the stocks you follow, then check back. }
+        @else { Use <a routerLink="../../market">Forecast all</a> on the Market page after each close to build the record faster. }
       </p>
     } @else {
       <h2>So far</h2>
