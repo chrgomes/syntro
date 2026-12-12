@@ -163,7 +163,12 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 ## What is implemented
 
 **Public pages**, matching the sitemap: `/`, `/about`, `/intelligence`, `/investment-approach`,
-`/risk-governance`, `/insights`, `/insights/:slug`, `/contact`.
+`/risk-governance`, `/insights`, `/insights/:slug`, `/contact`, and the policies `/privacy-policy`, `/terms` and
+`/payment-policy` (linked from the footer on every page, the contact form's consent box and the disclosures).
+
+- **Policies** live in `pages/legal.component.ts` (one component, the document chosen by route data); update
+  `UPDATED` there when the text changes. Contact details come from the admin's site settings. They describe what the
+  site actually does (no tracking cookies, no payments taken) and should be reviewed by a lawyer before launch.
 
 - Every page sets its own title, description, Open Graph tags and canonical URL. Admin pages are `noindex`.
 - Capabilities carry a **Research / Proposed / Implemented** label. Nothing is marked Implemented.

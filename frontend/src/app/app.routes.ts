@@ -44,6 +44,21 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/contact.component').then(m => m.ContactComponent),
     data: seo('Contact', 'Institutional, business partnership and general inquiries.'),
   },
+  {
+    path: 'privacy-policy',
+    loadComponent: () => import('./pages/legal.component').then(m => m.LegalComponent),
+    data: { doc: 'privacy', ...seo('Privacy policy', 'How SYNTRO Capital collects, uses and protects personal information, and your choices.') },
+  },
+  {
+    path: 'terms',
+    loadComponent: () => import('./pages/legal.component').then(m => m.LegalComponent),
+    data: { doc: 'terms', ...seo('Terms and conditions', 'The terms that apply when you use the SYNTRO Capital website.') },
+  },
+  {
+    path: 'payment-policy',
+    loadComponent: () => import('./pages/legal.component').then(m => m.LegalComponent),
+    data: { doc: 'payments', ...seo('Payment policy', 'How payments to SYNTRO Capital work, and how to protect yourself from payment fraud.') },
+  },
   { path: 'admin', loadChildren: () => import('./admin/admin.routes').then(m => m.ADMIN_ROUTES) },
   {
     path: '**',

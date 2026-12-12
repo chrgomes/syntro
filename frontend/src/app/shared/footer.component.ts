@@ -27,6 +27,11 @@ import { SiteSettings } from '../core/models';
           @if (isHttps(s?.linkedin_url)) { <a [href]="s!.linkedin_url" rel="noopener" target="_blank">LinkedIn</a> }
         </div>
       </div>
+      <nav class="policies" aria-label="Legal">
+        <a routerLink="/privacy-policy">Privacy policy</a>
+        <a routerLink="/terms">Terms and conditions</a>
+        <a routerLink="/payment-policy">Payment policy</a>
+      </nav>
       <div class="legal">
         © {{ year }} SYNTRO Capital. For information only; not an offer or solicitation.
         {{ s?.registration_status || 'Regulatory registration details will be published once confirmed.' }}
@@ -43,7 +48,10 @@ import { SiteSettings } from '../core/models';
     .logo{display:flex;align-items:center;gap:10px;color:#fff;font-weight:700;font-size:20px;letter-spacing:.06em}
     .logo small{font-weight:400;letter-spacing:0;color:#9fb8d3;font-size:15px}
     p{margin-top:12px;font-size:15px}
-    .legal{max-width:1240px;margin:36px auto 0;padding-top:22px;border-top:1px solid #1d3f66;font-size:14px;color:#9fb8d3}
+    .policies{max-width:1240px;margin:36px auto 0;padding-top:22px;border-top:1px solid #1d3f66;display:flex;flex-wrap:wrap;gap:6px 24px}
+    .policies a{display:inline-block;font-size:15px;color:#fff}
+    .policies a:hover{text-decoration:underline}
+    .legal{max-width:1240px;margin:14px auto 0;font-size:14px;color:#9fb8d3}
   `],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, of } from 'rxjs';
 import { ApiService } from '../core/api.service';
 import { errorMessage, fieldErrors } from '../core/format';
@@ -38,7 +38,7 @@ const PRESET: Record<string, InquiryCategory> = {
 
 @Component({
   selector: 'app-contact',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, RouterLink],
   template: `
     <div class="phead"><div class="wrap">
       <h1>Contact</h1>
@@ -84,7 +84,7 @@ const PRESET: Record<string, InquiryCategory> = {
           <div><label for="f-msg">Message</label><textarea id="f-msg" formControlName="message" maxlength="3000" [attr.aria-invalid]="!!err('message')" aria-describedby="e-msg"></textarea><div class="err" id="e-msg">{{ err('message') }}</div></div>
           <div class="hp" aria-hidden="true"><label for="f-web">Website</label><input id="f-web" formControlName="website" tabindex="-1" autocomplete="off"></div>
           <div>
-            <label class="chk" for="f-consent"><input id="f-consent" type="checkbox" formControlName="consent" [attr.aria-invalid]="!!err('consent')" aria-describedby="e-consent"><span>I agree that SYNTRO Capital may store and use this information to respond to my inquiry, as described in the privacy notice.</span></label>
+            <label class="chk" for="f-consent"><input id="f-consent" type="checkbox" formControlName="consent" [attr.aria-invalid]="!!err('consent')" aria-describedby="e-consent"><span>I agree that SYNTRO Capital may store and use this information to respond to my inquiry, as described in the <a routerLink="/privacy-policy" target="_blank">privacy policy</a>.</span></label>
             <div class="err" id="e-consent">{{ err('consent') }}</div>
           </div>
           <div><button class="btn ink" type="submit" [disabled]="busy()">{{ busy() ? 'Sending…' : 'Send inquiry' }}</button></div>

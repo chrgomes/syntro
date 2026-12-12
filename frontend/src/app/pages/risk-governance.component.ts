@@ -1,11 +1,13 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
 import { catchError, of } from 'rxjs';
 import { ApiService } from '../core/api.service';
 import { SiteSettings } from '../core/models';
 
 @Component({
   selector: 'app-risk-governance',
+  imports: [RouterLink],
   template: `
     <div class="phead"><div class="wrap">
       <h1>Risk &amp; governance</h1>
@@ -27,7 +29,7 @@ import { SiteSettings } from '../core/models';
         <div><h3>Regulatory status</h3><p>{{ settings()?.registration_status || 'Registration details will be published here once confirmed. Nothing on this website should be read as a claim of registration with any securities regulator.' }}</p></div>
         <div><h3>No offer</h3><p>This website is for information only. It is not an offer to sell, or a solicitation of an offer to buy, any security or investment product.</p></div>
         <div><h3>Forward-looking statements</h3><p>Descriptions of proposed methods and plans are forward-looking and may change. Investing involves risk, including the loss of capital.</p></div>
-        <div><h3>Privacy</h3><p>Information submitted through this website is used only to respond to inquiries. A full privacy policy will be published before launch.</p></div>
+        <div><h3>Privacy</h3><p>Information submitted through this website is used only to respond to inquiries. Read our <a routerLink="/privacy-policy">privacy policy</a>, <a routerLink="/terms">terms and conditions</a> and <a routerLink="/payment-policy">payment policy</a>.</p></div>
       </div>
     </div></section>`,
   changeDetection: ChangeDetectionStrategy.OnPush,
