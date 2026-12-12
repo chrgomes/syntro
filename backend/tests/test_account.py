@@ -7,6 +7,7 @@ from app import twofactor as tf  # noqa: E402
 from app.db import SessionLocal  # noqa: E402
 from app.manage import main as manage  # noqa: E402
 from app.models import AdminUser, PasswordReset  # noqa: E402
+from app import signin  # noqa: E402
 from app.routers import account  # noqa: E402
 from app.spam import mfa_limiter, reset_limiter  # noqa: E402
 
@@ -36,7 +37,8 @@ def mail(monkeypatch):
     sent = []
     monkeypatch.setattr(account, "digest_configured", lambda: True)
     monkeypatch.setattr(account, "send_password_reset", lambda to, link, minutes: sent.append(("reset", to, link)) or True)
-    monkeypatch.setattr(account, "send_security_notice", lambda to, what: sent.append(("notice", to, what)) or True)
+    monkeypatch.setattr(signin, "send_security_notice",
+                        lambda to, what, detail="": sent.append(("notice", to, what)) or True)
     return sent
 
 

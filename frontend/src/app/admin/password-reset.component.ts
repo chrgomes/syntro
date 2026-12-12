@@ -10,6 +10,7 @@ const STYLES = `
   h1 { font-size: 30px; font-weight: 300; margin: 0; }
   .auth-card p { margin: 0; color: var(--soft); }
   .auth-card p.err { color: var(--err); }
+  .auth-card a { color: var(--link); }
   .auth-card p.ok { color: var(--okfg); }
   .small { font-size: 14px; }
   .code { letter-spacing: .08em; }

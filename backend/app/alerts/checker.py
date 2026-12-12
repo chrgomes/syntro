@@ -9,7 +9,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import digest
+from .. import audit, digest
 from ..mailer import send_alert_email
 from ..marketdata import MarketDataError, MarketDataService
 from ..models import Notification, PaperOrder, Portfolio, PriceAlert, now
@@ -147,6 +147,11 @@ def run(db: Session, md: MarketDataService) -> dict:
             log.exception("Weekly digest failed")
             db.rollback()
             result["digest"] = False
+        try:
+            audit.prune(db)
+        except Exception:  # noqa: BLE001  housekeeping mustn't stop orders and alerts
+            log.exception("Pruning the audit log failed")
+            db.rollback()
         result.update(orders=len(orders), alerts=len(alerts), notifications=len(new), emailed=emailed,
                       failed=[{"ticker": t, "error": e} for t, e in failed.items()], at=now().isoformat(timespec="seconds"))
         return result

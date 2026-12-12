@@ -106,13 +106,23 @@ Sign in at http://localhost:4200/admin. API docs: http://127.0.0.1:8000/api/docs
   Microsoft Authenticator, 1Password, Authy…) and enter its code. From then on, sign-in asks for a 6-digit code
   after the password. Each code works once. You get 10 recovery codes, shown once: save them somewhere other
   than the phone. Each signs you in once if the phone is lost; make a new set from Account at any time.
-  The app's secret is stored encrypted with `SECRET_KEY`, so changing that key turns two-factor off in effect
-  (use a recovery code or the command below).
+  The app's secret is stored encrypted, with a key derived from `SECRET_KEY` (see "Changing SECRET_KEY" below).
 - **Forgot your password?** on the sign-in page emails a link to the admin address (needs SMTP set up). It works
   once, for 30 minutes (`RESET_TTL_MINUTES`), and points at `SITE_URL`. With two-factor on, the reset also asks
   for a code, so the email alone isn't enough. The page gives the same answer whether or not the address exists.
-- Changing or resetting the password, or turning two-factor on, ends every other session; **Sign out everywhere
-  else** does it on demand. You get an email when the password or two-factor setting changes.
+- **Sessions** end on the server, not just in the browser: when you sign out, after 30 minutes without use
+  (`IDLE_TIMEOUT_MINUTES`; 0 turns it off), and at the latest after 8 hours (`TOKEN_TTL_MINUTES`). Quote
+  refreshes and other timers don't count as use while nobody touches the page. Account lists the browsers
+  signed in now: sign one out, or **Sign out everywhere else**. Changing or resetting the password, or turning
+  two-factor on, ends every other session too.
+- **Wrong passwords**: after 10 in a row (`LOCKOUT_AFTER`) the account locks for 15 minutes (`LOCKOUT_MINUTES`),
+  then 30, 60 and so on up to a day; the right password clears the count. A wrong email takes as long to refuse
+  as a wrong password, so timing doesn't reveal which addresses exist. Older password hashes are upgraded to
+  the current strength (PBKDF2-SHA256, 600,000 rounds) at the next sign-in.
+- **Emails** (with SMTP set up) when: a browser not seen before signs in, the account locks, too many wrong
+  codes are tried, or the password or two-factor setting changes.
+- **Recent activity** on Account: sign-ins (and failed ones), account changes, sessions ended, imports and every
+  deletion, kept a year (`AUDIT_KEEP_DAYS`). Addresses are stored only as a keyed hash.
 - **Locked out?** On the computer that runs the API (from `backend`, with the virtual environment on):
 
 ```bash
@@ -123,7 +133,24 @@ python -m app.manage reset-password         # asks for the new password; EMAIL d
 python -m app.manage disable-2fa            # lost phone and recovery codes
 ```
 
-Wrong passwords and codes are rate-limited (10 tries per 15 minutes); reset emails to 5 an hour.
+```bash
+python -m app.manage unlock                 # lift a lock after too many wrong passwords
+```
+
+Sign-in attempts and codes are also rate-limited per address (10 tries per 15 minutes); reset emails to 5 an hour.
+
+### Changing SECRET_KEY
+
+`SECRET_KEY` is never used directly: each job (signing sessions, encrypting the two-factor secret, contact-form
+tokens, hashing addresses) gets its own key derived from it. To change it without signing out or losing
+two-factor, put the old value in `SECRET_KEY_PREVIOUS` and the new one in `SECRET_KEY`, restart the API, then run:
+
+```bash
+python -m app.manage reseal                 # re-encrypts the two-factor secret with the new key
+```
+
+After `TOKEN_TTL_MINUTES` (old sessions have run out), empty `SECRET_KEY_PREVIOUS` and restart again. In
+production the API won't start unless `SECRET_KEY` is at least 32 random characters.
 
 ### Changing the database later
 
@@ -489,7 +516,9 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 
 ## Before going live
 
-- Set `APP_ENV=production` and a strong `SECRET_KEY`; serve over HTTPS.
+- Set `APP_ENV=production` and a strong `SECRET_KEY` (32+ random characters; the API refuses to start
+  otherwise); serve over HTTPS. Behind nginx, set `TRUST_PROXY=true` so the API sees the real address and
+  sends `Strict-Transport-Security` on HTTPS.
 - Replace or delete the sample articles (marked "Sample" in the admin list).
 - Add real corporate details in Site settings only once confirmed.
 - Publish a privacy policy page and link it from the contact consent text.
@@ -510,11 +539,14 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | POST | `/api/contact` | Submit an inquiry |
 | POST | `/api/admin/login` | Admin sign-in: a session (JWT), or with two-factor on `{mfa_required, mfa_token}` |
 | POST | `/api/admin/login/2fa` | The second step: `{mfa_token, code}` (app code or recovery code) |
+| POST | `/api/admin/logout` | Ends this session on the server |
 | POST | `/api/admin/password/forgot` | Email a reset link `{email}` (same answer either way) |
 | GET, POST | `/api/admin/password/reset` | Check a reset link `?token=`; set the new password `{token, password, code?}` |
 | GET | `/api/admin/account` | Two-factor on or off, recovery codes left, email set up |
 | POST | `/api/admin/account/password`, `/api/admin/account/sign-out-everywhere` | Change the password; end other sessions (both return a new session) |
 | POST | `/api/admin/account/2fa/setup`, `.../enable`, `.../disable`, `.../recovery-codes` | Two-factor: QR code and secret; turn on (returns recovery codes); turn off; new recovery codes |
+| GET, DELETE | `/api/admin/account/sessions`, `.../sessions/{id}` | The browsers signed in now; sign one out |
+| GET | `/api/admin/account/activity?before=&limit=` | The audit log, newest first |
 | GET/PATCH/DELETE | `/api/admin/inquiries[/{id}]` | Inquiry management |
 | GET | `/api/admin/inquiries/export.csv` | CSV export |
 | CRUD | `/api/admin/articles`, `/api/admin/leaders` | CMS |

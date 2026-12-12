@@ -101,14 +101,17 @@ def send_password_reset(to: str, link: str, minutes: int) -> bool:
     return _send(msg)
 
 
-def send_security_notice(to: str, what: str) -> bool:
-    """A short note that something about sign-in changed (password, two-factor), so a change nobody made is noticed."""
+def send_security_notice(to: str, what: str, detail: str = "") -> bool:
+    """A short note that something about sign-in changed or looked wrong, so a change nobody made is noticed."""
     if not digest_configured():
         return False
     msg = EmailMessage()
     msg["Subject"] = f"SYNTRO admin: {what}"
     msg["From"] = settings.mail_from
     msg["To"] = to
-    msg.set_content(f"{what}.\n\nIf this wasn't you, reset your password now and check two-factor sign-in under "
-                    "Account in the admin.\n")
+    body = f"{what}."
+    if detail:
+        body += f"\n\n{detail}"
+    msg.set_content(body + "\n\nIf this wasn't you, reset your password now, check two-factor sign-in and "
+                    "end any sessions you don't recognise under Account in the admin.\n")
     return _send(msg)

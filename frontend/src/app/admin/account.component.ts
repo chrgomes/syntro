@@ -14,6 +14,14 @@ interface Account {
   minPassword: number;
 }
 interface Setup { secret: string; uri: string; qrSvg: string; }
+interface OpenSession { id: string; current: boolean; userAgent: string; createdAt: string; lastSeenAt: string; }
+interface Activity {
+  id: number; at: string; action: string; label: string; detail: string; userAgent: string; place: string | null;
+  thisSession: boolean;
+}
+/** Worth a second look when you didn't do it yourself. */
+const WARN = new Set(['sign_in_failed', 'sign_in_blocked', 'account_locked', 'code_failed', 'codes_blocked',
+                      'sign_in_new_device', 'password_reset_requested']);
 
 /** The admin's own sign-in: two-factor, recovery codes, password, sessions. */
 @Component({
@@ -104,10 +112,51 @@ interface Setup { secret: string; uri: string; qrSvg: string; }
 
       <!-- sessions -->
       <section class="panel" aria-labelledby="ss-h">
-        <h2 id="ss-h">Sessions</h2>
-        <p>Signed in on another computer or a browser you don't use any more? End every session except this one.</p>
-        <button class="btn line sm" type="button" (click)="signOutEverywhere()" [disabled]="busy()">Sign out everywhere else</button>
+        <h2 id="ss-h">Signed in now</h2>
+        <p>Each browser signed in to the admin. A session ends when you sign out, @if (idleText()) {after
+          {{ idleText() }} without use, }or at the latest 8 hours after signing in.</p>
+        <ul class="sessions">
+          @for (s of sessions(); track s.id) {
+            <li>
+              <div><b>{{ browser(s.userAgent) }}</b>
+                @if (s.current) { <span class="state on">This browser</span> }
+                <div class="soft small">Signed in {{ when(s.createdAt) }} · last used {{ when(s.lastSeenAt) }}</div></div>
+              @if (!s.current) {
+                <button class="btn line sm" type="button" (click)="endSession(s)" [disabled]="busy()">Sign out</button>
+              }
+            </li>
+          }
+        </ul>
+        @if (sessions().length > 1) {
+          <button class="btn line sm" type="button" (click)="signOutEverywhere()" [disabled]="busy()">Sign out everywhere else</button>
+        }
         @if (ssMsg()) { <p class="note" role="status">{{ ssMsg() }}</p> }
+      </section>
+
+      <!-- activity -->
+      <section class="panel" aria-labelledby="ac-h">
+        <h2 id="ac-h">Recent activity</h2>
+        <p>Sign-ins, wrong passwords and codes, account changes, imports and deletions, newest first. Kept for a year.
+          “Place” is a tag for the network address (the same tag, the same address), not the address itself.</p>
+        @if (activity().length) {
+          <div class="table-wrap"><table class="activity">
+            <thead><tr><th scope="col">When</th><th scope="col">What</th><th scope="col">Browser</th><th scope="col">Place</th></tr></thead>
+            <tbody>
+              @for (e of activity(); track e.id) {
+                <tr [class.warn]="warn(e.action)">
+                  <td class="nowrap">{{ when(e.at) }}</td>
+                  <td>@if (warn(e.action)) { <span class="flag" aria-hidden="true">!</span> }{{ e.label }}@if (e.detail) {<span class="soft">: {{ e.detail }}</span>}
+                    @if (e.thisSession) { <span class="soft small"> (this session)</span> }</td>
+                  <td class="small">{{ e.userAgent ? browser(e.userAgent) : 'Command line' }}</td>
+                  <td><code class="small">{{ e.place ?? '–' }}</code></td>
+                </tr>
+              }
+            </tbody>
+          </table></div>
+          @if (moreActivity()) {
+            <button class="btn line sm more" type="button" (click)="loadActivity(true)" [disabled]="busy()">Show older</button>
+          }
+        } @else { <p class="soft">Nothing yet.</p> }
       </section>
     }
   `,
@@ -137,6 +186,20 @@ interface Setup { secret: string; uri: string; qrSvg: string; }
     .warnbox { background: color-mix(in srgb, var(--pink) 14%, transparent); border-radius: 10px; padding: 12px 14px; }
     .danger { color: var(--err); }
     .note { margin: 10px 0 0; }
+    .small { font-size: 13px; }
+    .sessions { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+    .sessions li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px;
+                   border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+    .sessions .state { margin-left: 8px; }
+    .table-wrap { overflow-x: auto; }
+    .activity { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .activity th, .activity td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    .activity th { font-weight: 600; font-size: 13px; color: var(--soft); }
+    .activity tr.warn td { background: color-mix(in srgb, var(--pink) 7%, transparent); }
+    .flag { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 6px; border-radius: 50%;
+            background: var(--pink); color: #fff; font-size: 12px; font-weight: 700; }
+    .nowrap { white-space: nowrap; }
+    .more { margin-top: 12px; }
     @media (max-width: 480px) { .codes { columns: 1; } }
   `,
 })
@@ -155,6 +218,10 @@ export class AccountComponent implements OnInit {
   pwMsg = signal('');
   ssMsg = signal('');
   copied = signal(false);
+  sessions = signal<OpenSession[]>([]);
+  activity = signal<Activity[]>([]);
+  moreActivity = signal(false);
+  idleText = signal('30 minutes');
 
   pwOnly = this.fb.group({ password: ['', Validators.required] });
   codeOnly = this.fb.group({ code: ['', [Validators.required, Validators.minLength(6)]] });
@@ -163,7 +230,37 @@ export class AccountComponent implements OnInit {
                            again: ['', Validators.required] });
 
   ngOnInit() {
-    this.http.get<Account>('/api/admin/account').subscribe({ next: a => this.a.set(a), error: e => this.fail(e) });
+    this.http.get<Account & { idleTimeout?: number }>('/api/admin/account').subscribe({
+      next: a => {
+        this.a.set(a);
+        const m = Math.round((a.idleTimeout ?? 1800) / 60);
+        this.idleText.set(!m ? '' : m >= 60 && m % 60 === 0 ? `${m / 60} hour${m === 60 ? '' : 's'}` : `${m} minutes`);
+      },
+      error: e => this.fail(e),
+    });
+    this.loadSessions();
+    this.loadActivity();
+  }
+
+  loadSessions() {
+    this.http.get<OpenSession[]>('/api/admin/account/sessions').subscribe({ next: s => this.sessions.set(s), error: e => this.fail(e) });
+  }
+
+  loadActivity(older = false) {
+    const last = this.activity().at(-1);
+    const params: Record<string, string> = older && last ? { before: String(last.id) } : {};
+    this.http.get<{ items: Activity[]; more: boolean }>('/api/admin/account/activity', { params }).subscribe({
+      next: r => { this.activity.set(older ? [...this.activity(), ...r.items] : r.items); this.moreActivity.set(r.more); },
+      error: e => this.fail(e),
+    });
+  }
+
+  endSession(s: OpenSession) {
+    this.run(this.http.delete<void>(`/api/admin/account/sessions/${s.id}`), () => {
+      this.ssMsg.set(`Signed out ${this.browser(s.userAgent)}.`);
+      this.loadSessions();
+      this.loadActivity();
+    });
   }
 
   startSetup() {
@@ -219,6 +316,8 @@ export class AccountComponent implements OnInit {
     this.run(this.http.post<TokenReply>('/api/admin/account/sign-out-everywhere', {}), r => {
       this.auth.store(r);
       this.ssMsg.set('Done: every other session has ended.');
+      this.loadSessions();
+      this.loadActivity();
     });
   }
 
@@ -228,6 +327,22 @@ export class AccountComponent implements OnInit {
 
   grouped(secret: string): string {
     return secret.match(/.{1,4}/g)?.join(' ') ?? secret;
+  }
+
+  warn(action: string): boolean { return WARN.has(action); }
+
+  when(iso: string): string {
+    return new Date(iso).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+
+  /** "Firefox on Windows" from a user agent: enough to recognise a browser, without the version noise. */
+  browser(ua: string): string {
+    if (!ua) return 'Unknown browser';
+    const name = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox'
+      : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /curl|python|httpx|requests/i.test(ua) ? 'A script' : 'A browser';
+    const os = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows'
+      : /Mac OS X|Macintosh/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
+    return os ? `${name} on ${os}` : name;
   }
 
   changed(iso: string): string {

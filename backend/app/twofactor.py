@@ -3,8 +3,9 @@ Two-factor sign-in with an authenticator app (TOTP, RFC 6238: 6 digits, 30 secon
 what Google Authenticator, 1Password, Authy and the rest expect), one-time recovery codes for a lost
 phone, and the QR code that sets the app up.
 
-The shared secret is stored encrypted with a key derived from SECRET_KEY (changing SECRET_KEY turns
-two-factor off in effect: sign in with a recovery code, or run `python -m app.manage disable-2fa`).
+The shared secret is stored encrypted with a key derived from SECRET_KEY for this job alone (see keys.py).
+When SECRET_KEY changes, keep the old one in SECRET_KEY_PREVIOUS: the secret still opens, and is re-sealed
+with the new key at the next sign-in (or at once with `python -m app.manage reseal`).
 Recovery codes are stored as SHA-256 hashes: they're random, so a fast hash is enough.
 """
 from __future__ import annotations
@@ -19,9 +20,9 @@ import time
 from urllib.parse import quote, urlencode
 
 import segno
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
-from .config import settings
+from . import keys
 
 ISSUER = "SYNTRO Capital"
 DIGITS = 6
@@ -77,8 +78,10 @@ def qr_svg(uri: str) -> str:
 
 
 # ---------- the secret at rest ----------
-def _fernet() -> Fernet:
-    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(b"syntro-2fa:" + settings.secret_key.encode()).digest()))
+def _fernet() -> MultiFernet:
+    """Seals with the current key; opens anything sealed with it, an earlier SECRET_KEY or the old scheme."""
+    secrets_ = keys.secrets_in_use()
+    return MultiFernet([Fernet(keys.fernet_key(s)) for s in secrets_] + [Fernet(keys.legacy_fernet_key(s)) for s in secrets_])
 
 
 def seal(secret: str) -> str:
@@ -92,6 +95,23 @@ def unseal(sealed: str | None) -> str | None:
         return _fernet().decrypt(sealed.encode()).decode()
     except InvalidToken:
         return None
+
+
+def is_current(sealed: str | None) -> bool:
+    """Sealed with today's key (False: re-seal it)."""
+    if not sealed:
+        return True
+    try:
+        Fernet(keys.fernet_key(keys.secrets_in_use()[0])).decrypt(sealed.encode())
+        return True
+    except InvalidToken:
+        return False
+
+
+def reseal(sealed: str | None) -> str | None:
+    """The same secret, sealed with today's key (None if it can't be opened with any key)."""
+    secret = unseal(sealed)
+    return seal(secret) if secret else None
 
 
 # ---------- recovery codes ----------

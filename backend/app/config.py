@@ -39,6 +39,8 @@ class Settings:
     env: str = os.getenv("APP_ENV", "development")
     database_url: str = os.getenv("DATABASE_URL", "sqlite:///./syntro.db")
     secret_key: str = os.getenv("SECRET_KEY", "dev-only-change-me")
+    # Earlier SECRET_KEYs, newest first, while changing to a new one (see README, "Changing SECRET_KEY")
+    previous_secret_keys: list[str] = field(default_factory=lambda: _list("SECRET_KEY_PREVIOUS", ""))
     cors_origins: list[str] = field(default_factory=lambda: _list("CORS_ORIGINS", "http://localhost:4200"))
     auto_create_tables: bool = _bool("AUTO_CREATE_TABLES", True)
     trust_proxy: bool = _bool("TRUST_PROXY", False)
@@ -47,6 +49,14 @@ class Settings:
     admin_email: str = os.getenv("ADMIN_EMAIL", "")
     admin_password: str = os.getenv("ADMIN_PASSWORD", "")
     token_ttl_minutes: int = int(os.getenv("TOKEN_TTL_MINUTES", "480"))
+    # A session ends after this long with nobody using it (0: never); TOKEN_TTL_MINUTES is the most it lasts
+    idle_timeout_minutes: int = max(0, int(os.getenv("IDLE_TIMEOUT_MINUTES", "30")))
+    # Wrong passwords in a row before the account locks for a while (each further lock lasts twice as long)
+    lockout_after: int = max(3, int(os.getenv("LOCKOUT_AFTER", "10")))
+    lockout_minutes: int = max(1, int(os.getenv("LOCKOUT_MINUTES", "15")))
+    # Requests larger than this are refused before they're read (uploads have their own, higher limits)
+    max_body_bytes: int = int(os.getenv("MAX_BODY_BYTES", str(1024 * 1024)))
+    audit_keep_days: int = max(30, int(os.getenv("AUDIT_KEEP_DAYS", "365")))
     # Where the site runs, for links in emails (password reset)
     site_url: str = os.getenv("SITE_URL", "http://localhost:4200").rstrip("/")
     reset_ttl_minutes: int = int(os.getenv("RESET_TTL_MINUTES", "30"))
@@ -84,5 +94,11 @@ class Settings:
 
 settings = Settings()
 
-if settings.is_production and settings.secret_key == "dev-only-change-me":
-    raise RuntimeError("SECRET_KEY must be set in production")
+MIN_SECRET_LENGTH = 32
+
+if settings.is_production:
+    if settings.secret_key == "dev-only-change-me":
+        raise RuntimeError("SECRET_KEY must be set in production")
+    if len(settings.secret_key) < MIN_SECRET_LENGTH or len(set(settings.secret_key)) < 10:
+        raise RuntimeError(f"SECRET_KEY must be at least {MIN_SECRET_LENGTH} random characters in production. Make one "
+                           "with: python -c \"import secrets; print(secrets.token_urlsafe(48))\"")

@@ -26,6 +26,38 @@ class AdminUser(Base):
     recovery_codes: Mapped[list | None] = mapped_column(JSON, nullable=True)
     session_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Wrong passwords in a row, and how many locks in a row (each lasts twice as long as the one before)
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    lockouts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class AdminSession(Base):
+    """One signed-in browser. Ends on sign-out, after IDLE_TIMEOUT_MINUTES unused, or at expires_at."""
+    __tablename__ = "admin_sessions"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)          # random; named in the signed token
+    user_id: Mapped[int] = mapped_column(ForeignKey("admin_users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    end_reason: Mapped[str | None] = mapped_column(String(20), nullable=True)   # signed_out, idle, ended_elsewhere, ...
+    user_agent: Mapped[str] = mapped_column(String(255), default="")
+    ip_hash: Mapped[str] = mapped_column(String(64), default="")
+    device_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+
+
+class AuditEvent(Base):
+    """Who did what to the account and its data, and from where (IP kept only as a keyed hash)."""
+    __tablename__ = "audit_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True, index=True)
+    action: Mapped[str] = mapped_column(String(40), index=True)
+    detail: Mapped[str] = mapped_column(String(500), default="")
+    ip_hash: Mapped[str] = mapped_column(String(64), default="")
+    user_agent: Mapped[str] = mapped_column(String(255), default="")
+    session_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
 class PasswordReset(Base):
