@@ -60,6 +60,8 @@
 .trade > .side { flex: none; }
 @media (max-width: 600px) { .orders td > span { text-align: right; } }
 .tax-line { margin-top: 2px; }
+.acct-l { display: inline; margin: 0 6px 0 0; font-weight: 500; color: var(--ink); font-size: inherit; }
+.acct { display: inline-block; width: auto; min-height: 0; padding: 4px 8px; margin-right: 6px; font-size: 14px; vertical-align: middle; }
 .hint { align-self: end; margin: 0 0 10px; font-size: 13px; }
 .jbox { flex: 1 1 100%; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
 .jbox summary { cursor: pointer; font-size: 14px; font-weight: 500; color: var(--link); }

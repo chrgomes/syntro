@@ -229,14 +229,42 @@ class Portfolio(Base):
     base_currency: Mapped[str] = mapped_column(String(3))           # CAD | USD
     kind: Mapped[str] = mapped_column(String(8), default="tracked")  # tracked | paper
     note: Mapped[str] = mapped_column(String(300), default="")
-    # Tracked: a non-registered account whose sales count for capital gains (False: TFSA, RRSP, ...)
+    # Tracked: the account type (portfolio.accounts.TYPES), and whether its sales count for capital
+    # gains, which follows from the type (only "taxable", a non-registered account, does)
+    account_type: Mapped[str] = mapped_column(String(10), default="taxable", server_default="taxable")
     taxable: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    rebalance_band: Mapped[float] = mapped_column(Float, default=0.05, server_default="0.05")  # drift flagged past this
     benchmark: Mapped[str | None] = mapped_column(String(15), nullable=True)   # none: by base currency
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     transactions: Mapped[list["PortfolioTransaction"]] = relationship(
         back_populates="portfolio", cascade="all, delete-orphan",
         order_by="(PortfolioTransaction.day, PortfolioTransaction.id)")
     dismissed_actions: Mapped[list["DismissedAction"]] = relationship(cascade="all, delete-orphan")
+    targets: Mapped[list["PortfolioTarget"]] = relationship(cascade="all, delete-orphan", order_by="PortfolioTarget.ticker")
+
+
+class PortfolioTarget(Base):
+    """A target weight in a portfolio, of the whole (holdings plus cash): a stock, or "CASH"."""
+    __tablename__ = "portfolio_targets"
+    __table_args__ = (UniqueConstraint("portfolio_id", "ticker", name="uq_portfolio_target"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    portfolio_id: Mapped[int] = mapped_column(ForeignKey("portfolios.id", ondelete="CASCADE"), index=True)
+    ticker: Mapped[str] = mapped_column(String(15))
+    weight: Mapped[float] = mapped_column(Float)
+
+
+class ContributionRoom(Base):
+    """
+    Contribution room for an account type (tfsa, rrsp, fhsa) as the CRA gave it: the amount
+    available from a day, and (FHSA) what was contributed over a lifetime before it. The deposits
+    and withdrawals of that type's tracked portfolios since are counted against it.
+    """
+    __tablename__ = "contribution_room"
+    account_type: Mapped[str] = mapped_column(String(10), primary_key=True)
+    amount: Mapped[float] = mapped_column(Float)
+    as_of: Mapped[date] = mapped_column(Date)
+    lifetime: Mapped[float | None] = mapped_column(Float, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
 
 
 class PortfolioTransaction(Base):

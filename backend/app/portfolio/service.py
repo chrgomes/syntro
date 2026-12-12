@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from ..marketdata import MarketDataError, MarketDataService, validate_ticker
 from ..models import (DismissedAction, PaperOrder, Portfolio, PortfolioTransaction, PredictionRun, PriceBar,
                       ScoreSnapshot, TradeNote)
-from . import actions as corp, benchmark as bench_math, engine, importer, journal as jr, risk as risk_math
+from . import accounts, actions as corp, benchmark as bench_math, engine, importer, journal as jr, risk as risk_math
 from .engine import FX_TICKER, LedgerError, Tx, listing_currency
 from ..research.indicators import atr as atr_series, rsi as rsi_series
 
@@ -93,7 +93,8 @@ def summary(db: Session, md: MarketDataService, p: Portfolio) -> dict:
     """Headline numbers for the list page (errors are reported, not raised)."""
     txs = [to_tx(r) for r in p.transactions]
     base = {"id": p.id, "name": p.name, "baseCurrency": p.base_currency, "kind": p.kind, "note": p.note,
-            "taxable": p.taxable, "createdAt": p.created_at.isoformat() + "Z", "transactions": len(txs), "holdings": 0,
+            "taxable": p.taxable, "accountType": p.account_type, "accountLabel": accounts.label(p.account_type),
+            "createdAt": p.created_at.isoformat() + "Z", "transactions": len(txs), "holdings": 0,
             "summary": None, "error": None}
     try:
         rates = Rates(md, needs_fx(p, txs))
@@ -110,7 +111,8 @@ def detail(db: Session, md: MarketDataService, p: Portfolio) -> dict:
     rows = list(p.transactions)
     txs = [to_tx(r) for r in rows]
     out = {"id": p.id, "name": p.name, "baseCurrency": p.base_currency, "kind": p.kind, "note": p.note,
-           "taxable": p.taxable, "benchmark": p.benchmark or bench_math.DEFAULT[p.base_currency],
+           "taxable": p.taxable, "accountType": p.account_type, "accountLabel": accounts.label(p.account_type),
+           "benchmark": p.benchmark or bench_math.DEFAULT[p.base_currency],
            "createdAt": p.created_at.isoformat() + "Z", "error": None, "pricesAsOf": None, "fxRate": None,
            "holdings": [], "cash": [], "summary": None, "byCurrency": [], "history": [],
            "transactions": [_tx_out(r) for r in reversed(rows)], "orders": orders(db, p)}

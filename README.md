@@ -16,9 +16,9 @@ syntro-app/
 │   │   ├── marketdata/     market data adapter: Yahoo provider, saved daily prices
 │   │   ├── predictor/      admin Predictor: engine, model input, run scoring, Performance Lab, backtest
 │   │   ├── research/       DuckDB analytics, Parquet export, QuantStats risk and reports, scores, indicators
-│   │   ├── portfolio/      portfolio ledger engine (costs, gains, currencies, history), risk, CSV import, dividends and splits, benchmark, journal, tax, service
+│   │   ├── portfolio/      portfolio ledger engine (costs, gains, currencies, history), risk, CSV import, dividends and splits, benchmark, journal, tax, accounts and room, rebalancing, income, overview (planning), service
 │   │   ├── alerts/         price alert and order rules, the checker and its background scheduler
-│   │   └── routers/        public.py, contact.py, admin.py, predictor.py, market.py, portfolio.py, alerts.py, tax.py, journal.py
+│   │   └── routers/        public.py, contact.py, admin.py, predictor.py, market.py, portfolio.py, alerts.py, tax.py, journal.py, overview.py
 │   ├── migrations/     Alembic migrations (0001 = baseline schema, then one file per change)
 │   ├── .env.example    local settings (copy to backend/.env)
 │   └── tests/          API, predictor and migration tests
@@ -302,8 +302,8 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   taxable portfolios, as Canada requires for identical shares, with commissions in the cost and as selling
   costs, and US amounts at each day's USD/CAD close. Superficial losses (bought back within 30 days, in any
   account, and still held 30 days after) are denied in proportion and added to the cost of the shares bought
-  back, or lost if they were bought back in a registered account. Mark registered accounts (TFSA, RRSP, ...)
-  on the portfolio's page to leave them out. Shows net gain, the taxable part (50%), dividends split
+  back, or lost if they were bought back in a registered account. Registered accounts (any account type but
+  *Non-registered*) are left out. Shows net gain, the taxable part (50%), dividends split
   Canadian and foreign, the cost base carried forward, and downloads a CSV. Leaves out currency gains on US
   cash, options, return of capital, and mergers or spin-offs not entered as trades. Dividends count as
   recorded: for US dividends that's net of tax withheld, so add the withholding back (and claim it as a
@@ -337,6 +337,35 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   win and loss, average R and total gain in CAD, by setup, by confidence, by plan outcome, and by whether the
   score or forecast favoured the buy. Filter by portfolio, status, setup or stock; download as CSV.
   Logic: `app/portfolio/journal.py` (no database or network).
+- **Account types**: each tracked portfolio is a Non-registered, TFSA, RRSP, FHSA, RRIF, LIRA, RESP or other
+  registered account (chosen when creating it, and changeable on its page). Only non-registered accounts count
+  in the capital gains report, and the type sets the estimated US withholding on dividends (none in an RRSP,
+  RRIF or LIRA, which the tax treaty exempts; 15% otherwise).
+- **Contribution room** (on the overview): for TFSA, RRSP and FHSA accounts, enter the room the CRA shows and
+  the day it applies from; deposits and withdrawals in those accounts since, in CAD at each day's rate, count
+  against it. TFSA room grows by each year's limit on January 1 and gets back the previous year's withdrawals
+  (a year whose limit isn't in the table assumes the latest one, marked as an estimate); FHSA room is $8,000 a
+  year plus up to $8,000 carried forward, within $40,000 for life; RRSP room doesn't grow on its own, so enter
+  each new notice of assessment's limit. Shows room left, what went in and out this year, next January 1's
+  room, and the monthly tax on any excess (RRSP: beyond the $2,000 allowed). A withdrawal and the same deposit
+  into another account of the type within a week count as a transfer. Logic: `app/portfolio/accounts.py`.
+- **Target allocation**: on each portfolio's page, set target weights by stock (and for cash) and a band in
+  points. Shows each holding's weight against its target, flags drift past the band, and plans the trades back:
+  *buy only, from cash* (the cash above its target, plus any new money, shared among the stocks below target)
+  or *buy and sell*. Whole shares by default; says how much to convert when buys are in the other currency.
+  A paper portfolio can place the trades at the live price (sells first). Holdings without a target are left
+  alone. Logic: `app/portfolio/rebalance.py`.
+- **Dividend income**: on each portfolio's page and the overview, dividends received by month (from the
+  ledger) and expected over the next twelve months, by ex-date: each stock's latest regular dividend on its
+  schedule from the market data (monthly, quarterly, twice a year or yearly; specials left out; a stock that
+  stopped paying is dropped), on the shares held now. With the next ex-dates, yearly income per holding,
+  yield on cost and current yield, and the amount after US withholding by account type.
+  Logic: `app/portfolio/income.py`.
+- **Overview** (`/admin/portfolios/overview`): every tracked portfolio (and paper ones, if ticked) added up
+  in CAD or USD: net worth, gain, today's change and expected dividends; net worth against money put in over
+  time (each portfolio converted at each day's rate); value by account type and by portfolio; currency
+  exposure; holdings merged across accounts; contribution room; and dividend income for all accounts.
+  Logic: `app/portfolio/planning.py`.
 
 **Alerts** (`/admin/alerts`, admin sign-in required):
 
@@ -446,7 +475,7 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET | `/api/admin/market/scores` | Opportunity scores; saves the day's first snapshot per stock |
 | PUT | `/api/admin/market/scores/weights` | Change the factor weights (0–100 each), returns the new scores |
 | GET, POST | `/api/admin/portfolios` | List with headline numbers; create (paper needs `starting_cash`) |
-| GET, PATCH, DELETE | `/api/admin/portfolios/{id}` | Holdings, gains, history and ledger; rename; delete |
+| GET, PATCH, DELETE | `/api/admin/portfolios/{id}` | Holdings, gains, history and ledger; rename, account type, benchmark; delete |
 | POST | `/api/admin/portfolios/{id}/transactions` | Add a ledger entry (checked against the whole ledger) |
 | DELETE | `/api/admin/portfolios/{id}/transactions/{tid}` | Remove an entry (tracked only, and only if later entries still hold) |
 | POST | `/api/admin/portfolios/{id}/trade` | Paper buy or sell at the live price |
@@ -460,6 +489,11 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET | `/api/admin/portfolios/{id}/benchmark?ticker=` | Time-weighted returns against a benchmark (saved with `PATCH /api/admin/portfolios/{id}` `{"benchmark": ...}`) |
 | PUT, DELETE | `/api/admin/portfolios/{id}/transactions/{tid}/journal` | Add or change a buy's or sell's journal note; remove it |
 | GET | `/api/admin/journal?portfolio_id=`, `/api/admin/journal/export.csv` | Trades with notes, results and statistics; as CSV |
+| GET, PUT | `/api/admin/portfolios/{id}/targets` | Target weights (stocks and cash) and the drift band; replace them |
+| GET | `/api/admin/portfolios/{id}/rebalance?mode=cash\|full&new_cash=&whole=` | Drift from the targets and the trades back |
+| GET | `/api/admin/portfolios/{id}/income` | Dividends received by month and expected over the next year |
+| GET | `/api/admin/overview?currency=CAD&include_paper=false` | Every portfolio added up: value, history, accounts, holdings, income, room |
+| GET, PUT, DELETE | `/api/admin/contribution-room[/{tfsa\|rrsp\|fhsa}]` | Contribution room by account type; set the CRA's figure; forget it |
 | GET | `/api/admin/tax-report?year=`, `/api/admin/tax-report/export.csv?year=` | Capital gains report for the taxable portfolios; as CSV |
 | GET, POST, PATCH, DELETE | `/api/admin/alerts[/{id}]` | Price alerts |
 | POST, GET | `/api/admin/alerts/check`, `/api/admin/alerts/status` | Check orders and alerts now; the background checker's state |

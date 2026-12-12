@@ -1,0 +1,117 @@
+<a routerLink="/admin/portfolios" class="back">← All portfolios</a>
+
+<div class="head">
+  <div>
+    <h1>Overview</h1>
+    <p class="soft">Every tracked portfolio added up: net worth over time, accounts, combined holdings, dividend income and contribution room.
+      Amounts in other currencies are converted at today's rate (history: at each day's rate).</p>
+  </div>
+  <div class="head-actions">
+    <label for="ov-ccy">Show in</label>
+    <select id="ov-ccy" [ngModel]="currency()" (ngModelChange)="setCurrency($event)">
+      <option value="CAD">CAD</option><option value="USD">USD</option>
+    </select>
+    <label class="chk"><input type="checkbox" [ngModel]="includePaper()" (ngModelChange)="setPaper($event)" /> Include paper portfolios</label>
+  </div>
+</div>
+
+@if (error()) { <p class="err" role="alert">{{ error() }}</p> }
+@if (loading() && !data()) { <p class="note" role="status">Adding up every portfolio…</p> }
+
+@if (data(); as d) {
+  @let c = d.currency;
+  @let s = d.summary;
+  @for (e of d.errors; track e.id) { <p class="err"><a [routerLink]="['/admin/portfolios', e.id]">{{ e.name }}</a>: {{ e.error }}</p> }
+  @if (!d.portfolios.length) {
+    <p class="note">No tracked portfolio has entries yet.</p>
+  } @else {
+    <section class="tiles" aria-label="Summary" [class.stale]="loading()">
+      <div class="tile main"><span class="t-label">Net worth</span><span class="t-value">{{ money(s.totalValue, c) }}</span>
+        <span class="t-sub">{{ money(s.investedValue, c) }} invested · {{ money(s.cashValue, c) }} cash</span></div>
+      <div class="tile"><span class="t-label">Gain</span>
+        <span class="t-value" [class.up]="s.gain > 0" [class.down]="s.gain < 0">{{ money(s.gain, c, true) }}</span>
+        <span class="t-sub">{{ s.gainPct !== null ? pct(s.gainPct, true) + ' on ' : 'on ' }}{{ money(s.netDeposits, c) }} put in</span></div>
+      <div class="tile"><span class="t-label">Today</span>
+        <span class="t-value" [class.up]="s.dayChange > 0" [class.down]="s.dayChange < 0">{{ money(s.dayChange, c, true) }}</span>
+        <span class="t-sub">latest close vs the one before</span></div>
+      <div class="tile"><span class="t-label">Dividends, next 12 months</span><span class="t-value">{{ money(d.income.annual, c) }}</span>
+        <span class="t-sub">{{ money(d.income.monthly, c) }} a month on average</span></div>
+    </section>
+
+    <section class="block" aria-labelledby="nw-h">
+      <h2 id="nw-h">Net worth over time</h2>
+      <app-portfolio-chart [points]="d.history" [currency]="c" />
+      @if (d.fxRate && d.byCurrency.length > 1) {
+        <p class="note">Exposure: @for (x of d.byCurrency; track x.currency; let l = $last) { {{ x.currency }} {{ pct(x.weight, false, 0) }} ({{ money(x.value, c, false, 0) }})@if (!l) {, } }
+          · US$1 = {{ money(d.fxRate.usdcad, 'CAD', false, 4) }}</p>
+      }
+    </section>
+
+    <section class="block" aria-labelledby="acct-h">
+      <h2 id="acct-h">By account</h2>
+      <div class="split">
+        <ul class="types" aria-label="Value by account type">
+          @for (t of d.byAccountType; track t.type) {
+            <li><span class="tl"><b>{{ t.label }}</b><span class="soft"> · {{ t.portfolios }} {{ t.portfolios === 1 ? 'portfolio' : 'portfolios' }}</span></span>
+              <span class="bar"><span [style.width.%]="(t.weight ?? 0) * 100"></span></span>
+              <span class="num">{{ money(t.value, c, false, 0) }} <span class="soft">{{ pct(t.weight, false, 0) }}</span></span></li>
+          }
+        </ul>
+        <div class="scroll">
+          <table class="stack">
+            <thead><tr><th>Portfolio</th><th>Account</th><th class="num">Value ({{ c }})</th><th class="num">Gain</th><th class="num">Today</th></tr></thead>
+            <tbody>
+              @for (p of d.portfolios; track p.id) {
+                <tr>
+                  <td data-l="Portfolio"><a [routerLink]="['/admin/portfolios', p.id]"><b>{{ p.name }}</b></a>@if (p.baseCurrency !== c) { <span class="soft ccy">{{ p.baseCurrency }}</span> }</td>
+                  <td data-l="Account">{{ p.accountLabel }}</td>
+                  <td class="num" data-l="Value"><b>{{ money(p.value, c) }}</b></td>
+                  <td class="num" data-l="Gain"><span [class.up]="p.gain > 0" [class.down]="p.gain < 0">{{ money(p.gain, c, true) }}</span></td>
+                  <td class="num" data-l="Today"><span [class.up]="p.dayChange > 0" [class.down]="p.dayChange < 0">{{ money(p.dayChange, c, true) }}</span></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="hold-h">
+      <h2 id="hold-h">Holdings, all accounts</h2>
+      @if (d.holdings.length) {
+        <div class="scroll">
+          <table class="stack">
+            <thead><tr><th>Stock</th><th>Held in</th><th class="num">Shares</th><th class="num">Value ({{ c }})</th><th class="num">Gain</th><th class="num">Weight</th></tr></thead>
+            <tbody>
+              @for (h of d.holdings; track h.ticker) {
+                <tr>
+                  <td data-l="Stock"><a [routerLink]="['/admin/market/stock', h.ticker]"><b>{{ h.ticker }}</b></a><span class="soft ccy">{{ h.currency }}</span></td>
+                  <td data-l="Held in"><span>@for (a of h.accounts; track a.id; let l = $last) {
+                    <a [routerLink]="['/admin/portfolios', a.id]">{{ a.name }}</a>@if (h.accounts.length > 1) { <span class="soft"> {{ quantity(a.quantity) }}</span> }@if (!l) {, } }</span></td>
+                  <td class="num" data-l="Shares">{{ quantity(h.quantity) }}</td>
+                  <td class="num" data-l="Value"><b>{{ money(h.value, c) }}</b></td>
+                  <td class="num" data-l="Gain"><span [class.up]="h.gain > 0" [class.down]="h.gain < 0">{{ money(h.gain, c, true) }}</span>
+                    <span class="sub soft">{{ pct(h.gainPct, true) }}</span></td>
+                  <td class="num" data-l="Weight"><span class="weight"><span class="wbar"><span [style.width.%]="(h.weight ?? 0) * 100"></span></span>{{ pct(h.weight, false, 1) }}</span></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="note">The same stock in several accounts is added up. Gain is against cost in each portfolio's currency, converted at today's rate.</p>
+      } @else { <p class="note">No holdings.</p> }
+    </section>
+  }
+
+  <section class="block" aria-labelledby="room-h">
+    <h2 id="room-h">Contribution room</h2>
+    <app-contribution-room [rooms]="d.room" (changed)="onRoom($event)" />
+  </section>
+
+  @if (d.portfolios.length) {
+    <section class="block" aria-labelledby="ovinc-h">
+      <h2 id="ovinc-h">Dividend income, all accounts</h2>
+      <app-income-view [data]="d.income" [showPortfolio]="true" />
+    </section>
+  }
+}

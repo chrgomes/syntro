@@ -13,9 +13,14 @@
       </p>
       @if (!paper()) {
         <p class="soft meta tax-line">
-          @if (p.taxable) { Taxable account: its sales count in the <a routerLink="/admin/portfolios/tax">capital gains report</a>. }
-          @else { Registered account (such as a TFSA or RRSP): left out of the <a routerLink="/admin/portfolios/tax">capital gains report</a>. }
-          <button class="linkish" type="button" (click)="setTaxable(!p.taxable)">{{ p.taxable ? 'Mark as registered' : 'Mark as taxable' }}</button>
+          <label for="acct" class="acct-l">Account</label>
+          <select id="acct" class="acct" [ngModel]="p.accountType" (ngModelChange)="setAccountType($event)">
+            @for (a of accountTypes; track a.key) { <option [value]="a.key">{{ a.label }}</option> }
+          </select>
+          @if (p.taxable) { Its sales count in the <a routerLink="/admin/portfolios/tax">capital gains report</a>. }
+          @else { Registered: left out of the <a routerLink="/admin/portfolios/tax">capital gains report</a>.
+            @if (p.accountType === 'tfsa' || p.accountType === 'rrsp' || p.accountType === 'fhsa') {
+              Deposits count against its <a routerLink="/admin/portfolios/overview" fragment="room-h">contribution room</a>. } }
         </p>
       }
     </div>
@@ -121,6 +126,9 @@
   @if (!p.error) {
     <app-portfolio-risk [portfolioId]="p.id" [base]="p.baseCurrency" [paper]="paper()" [stamp]="p.transactions.length"
                         (useSize)="useSize($event)" />
+    <app-portfolio-rebalance [portfolioId]="p.id" [base]="p.baseCurrency" [paper]="paper()" [ledger]="ledgerKey()"
+                             (changed)="onRebalanced($event)" />
+    <app-portfolio-income [portfolioId]="p.id" [ledger]="ledgerKey()" />
   }
 
   <section class="panel forms">

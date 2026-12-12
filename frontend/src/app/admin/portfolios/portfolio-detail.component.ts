@@ -10,15 +10,17 @@ import { JournalFieldsComponent, blankNote, cleanNote, hasNote } from './journal
 import { PortfolioApiService } from './portfolio-api.service';
 import { PortfolioChartComponent } from './portfolio-chart.component';
 import { PortfolioImportComponent } from './portfolio-import.component';
+import { PortfolioIncomeComponent } from './portfolio-income.component';
+import { PortfolioRebalanceComponent } from './portfolio-rebalance.component';
 import { PortfolioRiskComponent } from './portfolio-risk.component';
-import { Currency, EntryKind, ImportResult, LedgerEntry, NewEntry, NoteDraft, OrderStatus, PaperOrder, PortfolioDetail, TradeSnapshot } from './portfolio.models';
+import { ACCOUNT_TYPES, AccountType, Currency, EntryKind, ImportResult, LedgerEntry, NewEntry, NoteDraft, OrderStatus, PaperOrder, PortfolioDetail, TradeSnapshot } from './portfolio.models';
 
 const CAD_SUFFIXES = ['.TO', '.V', '.NE', '.CN'];
 
 /** One portfolio: value, gains, holdings, history and its ledger, with trading (paper) or entry (tracked). */
 @Component({
   selector: 'app-portfolio-detail',
-  imports: [FormsModule, NgTemplateOutlet, RouterLink, JournalFieldsComponent, PortfolioActionsComponent, PortfolioBenchmarkComponent, PortfolioChartComponent, PortfolioImportComponent, PortfolioRiskComponent],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, JournalFieldsComponent, PortfolioActionsComponent, PortfolioBenchmarkComponent, PortfolioChartComponent, PortfolioImportComponent, PortfolioIncomeComponent, PortfolioRebalanceComponent, PortfolioRiskComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'chart-theme' },
   templateUrl: './portfolio-detail.component.html',
@@ -43,6 +45,7 @@ export class PortfolioDetailComponent implements OnInit {
   readonly pct = pct;
   readonly quantity = quantity;
   readonly kindLabel = KIND_LABEL;
+  readonly accountTypes = ACCOUNT_TYPES;
 
   readonly paper = computed(() => this.p()?.kind === 'paper');
   readonly base = computed<Currency>(() => this.p()?.baseCurrency ?? 'CAD');
@@ -379,11 +382,16 @@ export class PortfolioDetailComponent implements OnInit {
     this.message.set(r.message);
   }
 
-  setTaxable(taxable: boolean): void {
-    this.api.update(Number(this.id()), { taxable }).subscribe({
+  onRebalanced(r: { portfolio: PortfolioDetail; message: string }): void {
+    this.set(r.portfolio);
+    this.message.set(r.message);
+  }
+
+  setAccountType(kind: AccountType): void {
+    this.api.update(Number(this.id()), { account_type: kind }).subscribe({
       next: (p) => {
         this.set(p);
-        this.message.set(taxable ? 'Marked as a taxable account.' : 'Marked as a registered account.');
+        this.message.set(`Account type: ${p.accountLabel}.`);
       },
       error: (e: Error) => this.error.set(e.message),
     });

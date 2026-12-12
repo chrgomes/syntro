@@ -1,5 +1,17 @@
 export type Currency = 'CAD' | 'USD';
 export type PortfolioKind = 'tracked' | 'paper';
+export type AccountType = 'taxable' | 'tfsa' | 'rrsp' | 'fhsa' | 'rrif' | 'lira' | 'resp' | 'registered';
+/** Account types in the order they're offered, with their names. */
+export const ACCOUNT_TYPES: { key: AccountType; label: string; hint: string }[] = [
+  { key: 'taxable', label: 'Non-registered', hint: 'sales count in the capital gains report' },
+  { key: 'tfsa', label: 'TFSA', hint: 'tax-free; contribution room tracked' },
+  { key: 'rrsp', label: 'RRSP', hint: 'contribution room tracked; no US withholding on dividends' },
+  { key: 'fhsa', label: 'FHSA', hint: 'contribution room tracked' },
+  { key: 'rrif', label: 'RRIF', hint: '' },
+  { key: 'lira', label: 'LIRA', hint: '' },
+  { key: 'resp', label: 'RESP', hint: '' },
+  { key: 'registered', label: 'Other registered', hint: '' },
+];
 export type EntryKind = 'buy' | 'sell' | 'deposit' | 'withdraw' | 'dividend' | 'exchange' | 'split';
 
 /** Headline numbers, in the portfolio's base currency. */
@@ -28,6 +40,8 @@ export interface PortfolioListItem {
   note: string;
   /** Tracked: counts in the capital gains report (false for registered accounts such as a TFSA). */
   taxable: boolean;
+  accountType: AccountType;
+  accountLabel: string;
   createdAt: string;
   transactions: number;
   holdings: number;
@@ -74,6 +88,8 @@ export interface PortfolioDetail {
   kind: PortfolioKind;
   note: string;
   taxable: boolean;
+  accountType: AccountType;
+  accountLabel: string;
   /** Benchmark ticker: the one chosen, or the default for the base currency. */
   benchmark: string;
   createdAt: string;
@@ -143,6 +159,7 @@ export interface NewPortfolio {
   note?: string;
   starting_cash?: number | null;
   taxable?: boolean;
+  account_type?: AccountType;
 }
 
 export interface NewEntry {
@@ -500,4 +517,132 @@ export interface BenchmarkComparison {
   saved?: string | null;
   baseCurrency?: Currency;
   error?: string;
+}
+
+
+// ---------- contribution room ----------
+export type RoomType = 'tfsa' | 'rrsp' | 'fhsa';
+
+export interface ContributionRoom {
+  type: RoomType;
+  label: string;
+  /** Whether a starting figure from the CRA is saved; without one, room is null. */
+  set: boolean;
+  asOf: string | null;
+  start: number | null;
+  room: number | null;
+  contributedThisYear: number;
+  withdrawnThisYear: number;
+  over: number;
+  /** Monthly tax on the excess, when over. */
+  penalty: number | null;
+  nextYear: { year: number; room: number; limit: number; known: boolean } | null;
+  estimatedYears: number[];
+  transfersIgnored: number;
+  lifetime: number | null;
+  savedLifetime: number | null;
+  buffer?: number;
+  accounts: { id: number; name: string }[];
+}
+
+// ---------- targets and rebalancing ----------
+export interface Targets {
+  targets: { ticker: string; weight: number }[];
+  /** Share of the whole to keep in cash. */
+  cash: number | null;
+  /** Drift past this (in weight, 0.05 = 5 points) is flagged. */
+  band: number;
+}
+
+export interface RebalanceRow {
+  ticker: string;
+  currency: Currency | null;
+  price: number | null;
+  quantity: number;
+  value: number;
+  weight: number | null;
+  target: number | null;
+  drift: number | null;
+  flagged: boolean;
+  /** Shares: above zero to buy, below to sell. */
+  trade: number;
+  tradeValue: number;
+  afterWeight: number | null;
+}
+
+export interface RebalancePlan {
+  mode: 'cash' | 'full';
+  whole: boolean;
+  band: number;
+  newCash: number;
+  total: number;
+  totalAfter: number;
+  rows: RebalanceRow[];
+  cash: { value: number; weight: number | null; target: number | null; drift: number | null; flagged: boolean; after: number; afterWeight: number | null };
+  bought: number;
+  sold: number;
+  /** Cash to convert into a currency for its buys. */
+  convert: { currency: Currency; amount: number }[];
+  allocated: number;
+  flagged: number;
+  warnings: string[];
+  baseCurrency: Currency;
+  hasTargets: boolean;
+}
+
+// ---------- dividend income ----------
+export interface IncomeRow {
+  ticker: string;
+  currency: Currency;
+  quantity: number;
+  pays: boolean;
+  frequency: number | null;
+  label: string | null;
+  perShare: number | null;
+  annualPerShare: number | null;
+  annual: number;
+  annualNet: number;
+  withholding: number;
+  nextExDate: string | null;
+  lastExDate: string | null;
+  specials?: number;
+  yieldOnCost: number | null;
+  currentYield: number | null;
+  portfolio: { id: number; name: string } | null;
+}
+
+export interface Income {
+  currency: Currency;
+  rows: IncomeRow[];
+  /** Expected over the next twelve months, by month of ex-date (this month first). */
+  months: { month: string; gross: number; net: number }[];
+  payments: { day: string; ticker: string; amount: number; net: number; perShare: number; currency: Currency; portfolio: { id: number; name: string } | null }[];
+  annual: number;
+  annualNet: number;
+  monthly: number;
+  yieldOnCost: number | null;
+  currentYield: number | null;
+  /** Recorded in the ledger, by month, the last 24 months. */
+  received: { month: string; amount: number }[];
+  receivedLastYear: number;
+  failed: { ticker: string; error: string }[];
+  accountType?: AccountType | null;
+}
+
+// ---------- every portfolio together ----------
+export interface Overview {
+  currency: Currency;
+  includePaper: boolean;
+  fxRate: { usdcad: number; asOf: string } | null;
+  summary: PortfolioSummary;
+  portfolios: { id: number; name: string; kind: PortfolioKind; baseCurrency: Currency; accountType: AccountType | 'paper'; accountLabel: string;
+    value: number; gain: number; dayChange: number; netDeposits: number; cash: number; holdings: number }[];
+  errors: { id: number; name: string; error: string }[];
+  byAccountType: { type: AccountType | 'paper'; label: string; value: number; portfolios: number; weight: number | null }[];
+  byCurrency: { currency: Currency; value: number; weight: number | null }[];
+  holdings: { ticker: string; currency: Currency; quantity: number; price: number | null; value: number; cost: number; gain: number;
+    gainPct: number | null; weight: number | null; accounts: { id: number; name: string; quantity: number }[] }[];
+  history: { date: string; value: number; netDeposits: number }[];
+  income: Income;
+  room: ContributionRoom[];
 }
