@@ -1,0 +1,173 @@
+<a routerLink="/admin/portfolios" class="back">← All portfolios</a>
+<div class="head">
+  <div>
+    <h1>Capital gains report</h1>
+    <p class="soft">Sales and dividends in a calendar year, from your tracked portfolios, in Canadian dollars at adjusted cost base.
+      A starting point for your tax return, to check against your broker's slips: not tax advice.</p>
+  </div>
+  <div class="head-actions">
+    <div><label for="tx-y">Tax year</label>
+      <select id="tx-y" [ngModel]="year()" (ngModelChange)="setYear($event)">
+        @for (y of years(); track y) { <option [ngValue]="y">{{ y }}</option> }
+      </select></div>
+    <button class="btn line sm" type="button" (click)="download()" [disabled]="downloading() || !report()?.sales?.length">
+      {{ downloading() ? 'Preparing…' : 'Download CSV' }}</button>
+  </div>
+</div>
+@if (error()) { <p class="err" role="alert">{{ error() }}</p> }
+
+@if (report(); as r) {
+  @let t = r.totals;
+  <p class="note accounts">
+    @if (included().length) {
+      Includes
+      @for (p of included(); track p.id; let last = $last) { <a [routerLink]="['/admin/portfolios', p.id]">{{ p.name }}</a>@if (!last) {, } }.
+    } @else {
+      No tracked portfolio is marked taxable.
+    }
+    @if (leftOut().length) {
+      Left out as registered:
+      @for (p of leftOut(); track p.id; let last = $last) { <a [routerLink]="['/admin/portfolios', p.id]">{{ p.name }}</a>@if (!last) {, } }.
+    }
+    Change this on each portfolio's page.
+  </p>
+
+  <section class="tiles" [attr.aria-label]="r.year + ' totals'">
+    <div class="tile main">
+      <span class="t-label">{{ t.net >= 0 ? 'Net capital gain' : 'Net capital loss' }}</span>
+      <span class="t-value" [class.up]="t.net > 0" [class.down]="t.net < 0">{{ cad(t.net, true) }}</span>
+      <span class="t-sub">{{ cad(t.gains) }} gains · {{ cad(t.losses) }} losses</span>
+    </div>
+    <div class="tile">
+      <span class="t-label">Taxable capital gain</span>
+      <span class="t-value">{{ cad(t.taxable) }}</span>
+      <span class="t-sub">@if (t.net > 0) { {{ pct(r.inclusionRate, false, 0) }} of the net gain } @else { a net loss can be carried back 3 years or forward }</span>
+    </div>
+    <div class="tile">
+      <span class="t-label">Proceeds of disposition</span>
+      <span class="t-value">{{ cad(t.proceeds) }}</span>
+      <span class="t-sub">{{ r.sales.length }} sale{{ r.sales.length === 1 ? '' : 's' }}</span>
+    </div>
+    <div class="tile">
+      <span class="t-label">Adjusted cost base + selling costs</span>
+      <span class="t-value">{{ cad(t.acb + t.outlays) }}</span>
+      <span class="t-sub">{{ cad(t.acb) }} ACB · {{ cad(t.outlays) }} commissions</span>
+    </div>
+    @if (t.denied) {
+      <div class="tile">
+        <span class="t-label">Superficial losses denied</span>
+        <span class="t-value">{{ cad(t.denied) }}</span>
+        <span class="t-sub">not claimable this year</span>
+      </div>
+    }
+  </section>
+
+  <section class="block" aria-labelledby="sales-h">
+    <h2 id="sales-h">Sales in {{ r.year }}</h2>
+    @if (r.sales.length) {
+      <div class="scroll">
+        <table class="stack sales">
+          <thead><tr><th>Sold</th><th>Stock</th><th class="num">Shares</th><th class="num">Proceeds</th><th class="num">Selling costs</th>
+            <th class="num">Cost base (ACB)</th><th class="num">Gain or loss</th></tr></thead>
+          <tbody>
+            @for (s of r.sales; track $index) {
+              <tr>
+                <td data-l="Sold" class="nowrap">{{ s.day }}</td>
+                <td data-l="Stock"><span><b>{{ s.ticker }}</b><span class="sub soft">{{ s.portfolio }}</span></span></td>
+                <td data-l="Shares" class="num">{{ quantity(s.quantity) }}</td>
+                <td data-l="Proceeds" class="num"><span>{{ cad(s.proceeds) }}@if (s.currency === 'USD') {
+                  <span class="sub soft">{{ money(s.quantity * s.price, 'USD') }} at {{ s.rate.toFixed(4) }}</span> }</span></td>
+                <td data-l="Selling costs" class="num">{{ cad(s.outlays) }}</td>
+                <td data-l="Cost base" class="num"><span>{{ cad(s.acb) }}<span class="sub soft">{{ cad(s.acb / s.quantity) }} a share</span></span></td>
+                <td data-l="Gain or loss" class="num"><span>
+                  <b [class.up]="s.reported > 0" [class.down]="s.reported < 0">{{ cad(s.reported, true) }}</b>
+                  @if (s.denied) {
+                    <span class="sub flag">Superficial loss: {{ cad(s.denied) }} of the {{ cad(-s.gain) }} loss denied,
+                      {{ s.deniedAddedToCost ? 'added to the cost of the shares bought back' : 'lost (bought back in a registered account)' }}</span>
+                  }</span></td>
+              </tr>
+            }
+          </tbody>
+          <tfoot>
+            <tr><th scope="row" colspan="3">Total</th><td class="num" data-l="Proceeds">{{ cad(t.proceeds) }}</td><td class="num" data-l="Selling costs">{{ cad(t.outlays) }}</td>
+              <td class="num" data-l="Cost base">{{ cad(t.acb) }}</td><td class="num" data-l="Gain or loss"><b>{{ cad(t.net, true) }}</b></td></tr>
+          </tfoot>
+        </table>
+      </div>
+      @if (r.byTicker.length > 1) {
+        <details class="by">
+          <summary>By stock</summary>
+          <div class="scroll"><table class="mini">
+            <thead><tr><th>Stock</th><th class="num">Sales</th><th class="num">Proceeds</th><th class="num">ACB + costs</th><th class="num">Gain or loss</th></tr></thead>
+            <tbody>
+              @for (b of r.byTicker; track b.ticker) {
+                <tr><td>{{ b.ticker }}</td><td class="num">{{ b.sales }}</td><td class="num">{{ cad(b.proceeds) }}</td>
+                  <td class="num">{{ cad(b.acb + b.outlays) }}</td><td class="num" [class.up]="b.reported > 0" [class.down]="b.reported < 0">{{ cad(b.reported, true) }}</td></tr>
+              }
+            </tbody>
+          </table></div>
+        </details>
+      }
+      <p class="note">These go in the publicly traded shares section of Schedule 3. Proceeds and costs of US stocks are converted at each day's USD/CAD close.</p>
+    } @else {
+      <p class="note">No sales in {{ r.year }} in the taxable portfolios.</p>
+    }
+  </section>
+
+  <section class="block" aria-labelledby="div-h">
+    <h2 id="div-h">Dividends received in {{ r.year }}</h2>
+    @if (r.dividends.length) {
+      <div class="scroll">
+        <table class="stack mini">
+          <thead><tr><th>Stock</th><th>Kind</th><th class="num">Payments</th><th class="num">Received</th><th class="num">In CAD</th></tr></thead>
+          <tbody>
+            @for (d of r.dividends; track $index) {
+              <tr>
+                <td data-l="Stock">{{ d.ticker ?? '(not given)' }}</td>
+                <td data-l="Kind">{{ d.canadian ? 'Canadian' : 'Foreign' }}</td>
+                <td data-l="Payments" class="num">{{ d.payments }}</td>
+                <td data-l="Received" class="num">{{ money(d.amount, d.currency) }}</td>
+                <td data-l="In CAD" class="num">{{ cad(d.amountCad) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="note">Canadian {{ cad(r.dividendTotals.canadianCad) }} · foreign {{ cad(r.dividendTotals.foreignCad) }}. These are the amounts recorded as received.
+        Your broker's T5 shows Canadian dividends grossed up, and its tax slips show any foreign tax withheld, which may be claimed as a foreign tax credit.</p>
+    } @else {
+      <p class="note">No dividends recorded in {{ r.year }} in the taxable portfolios.</p>
+    }
+  </section>
+
+  @if (r.holdings.length) {
+    <section class="block" aria-labelledby="hold-h">
+      <h2 id="hold-h">Cost base carried forward</h2>
+      <p class="note">Shares held in the taxable portfolios at the end of {{ r.year }}, with their pooled ACB.</p>
+      <div class="scroll"><table class="mini">
+        <thead><tr><th>Stock</th><th class="num">Shares</th><th class="num">ACB</th><th class="num">ACB a share</th></tr></thead>
+        <tbody>
+          @for (h of r.holdings; track h.ticker) {
+            <tr><td>{{ h.ticker }}</td><td class="num">{{ quantity(h.quantity) }}</td><td class="num">{{ cad(h.acb) }}</td><td class="num">{{ cad(h.acbPerShare) }}</td></tr>
+          }
+        </tbody>
+      </table></div>
+    </section>
+  }
+
+  <details class="method">
+    <summary>How this is worked out, and what it leaves out</summary>
+    <ul>
+      <li>Identical shares in all your taxable accounts form one pool, so the cost base is averaged across every portfolio marked taxable, not per portfolio. Registered accounts (TFSA, RRSP, FHSA, RESP) are left out.</li>
+      <li>A buy adds its price times shares plus commission, in CAD at that day's rate. A sale takes out the average cost of the shares sold; its commission is a selling cost.</li>
+      <li>A loss is a superficial loss, denied in proportion, when the same stock is bought in the 30 days before or after the sale, in any of your accounts, and still held 30 days after. The denied part is added to the cost of the shares bought back, or lost if they were bought in a registered account. Purchases by a spouse or a company you control count too, and aren't in these ledgers.</li>
+      <li>Splits recorded in a ledger multiply its shares and keep their cost base, so the cost per share falls in proportion.</li>
+      <li>Dividends count as recorded. US dividends added from the suggestions are net of tax withheld: add the withholding back (it's a foreign tax credit) from your slips.</li>
+      <li>Not covered: currency gains on holding US cash, options, return of capital, mergers and spin-offs (enter those as trades), and anything outside these ledgers.</li>
+      <li>Rates are Yahoo Finance's daily USD/CAD closes. The CRA also accepts the Bank of Canada's daily rate, which can differ slightly.</li>
+      <li>{{ pct(r.inclusionRate, false, 0) }} of a net capital gain is taxable. Check the rules for the year with your accountant or the CRA.</li>
+    </ul>
+  </details>
+} @else if (loading()) {
+  <p class="note">Loading…</p>
+}

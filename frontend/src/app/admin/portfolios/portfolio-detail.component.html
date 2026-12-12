@@ -11,6 +11,13 @@
         @if (p.pricesAsOf) { · prices as of the {{ p.pricesAsOf }} close }
         @if (p.fxRate) { · US$1 = {{ money(p.fxRate.usdcad, 'CAD', false, 4) }} }
       </p>
+      @if (!paper()) {
+        <p class="soft meta tax-line">
+          @if (p.taxable) { Taxable account: its sales count in the <a routerLink="/admin/portfolios/tax">capital gains report</a>. }
+          @else { Registered account (such as a TFSA or RRSP): left out of the <a routerLink="/admin/portfolios/tax">capital gains report</a>. }
+          <button class="linkish" type="button" (click)="setTaxable(!p.taxable)">{{ p.taxable ? 'Mark as registered' : 'Mark as taxable' }}</button>
+        </p>
+      }
     </div>
     <div class="head-actions">
       <button class="btn line sm" type="button" (click)="refresh()" [disabled]="refreshing()">{{ refreshing() ? 'Refreshing…' : 'Refresh prices' }}</button>
@@ -21,6 +28,8 @@
   @if (message()) { <p class="note" role="status">{{ message() }}</p> }
   @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
   @if (p.error) { <p class="err" role="alert">{{ p.error }}</p> }
+
+  <app-portfolio-actions [portfolioId]="p.id" [ledger]="ledgerKey()" (changed)="onActions($event)" />
 
   @if (p.summary; as s) {
     <section class="tiles" aria-label="Summary">
@@ -54,9 +63,11 @@
     <section class="block" aria-labelledby="hist-h">
       <h2 id="hist-h">Value over time</h2>
       <app-portfolio-chart [points]="p.history" [currency]="b" />
-      <p class="note">Past values use dividend-adjusted closes, so they read slightly low before each dividend; the latest value is exact.
-        If a stock has split since you bought it, enter the trade in post-split shares and price.</p>
+      <p class="note">Past values use closes before dividends (adjusted for splits); dividends count when the ledger records them.
+        Enter trades as they happened, and add each split since (suggested above) so the shares add up.</p>
     </section>
+
+    <app-portfolio-benchmark [portfolioId]="p.id" [benchmark]="p.benchmark" [base]="b" [ledger]="ledgerKey()" />
 
     <section class="block" aria-labelledby="hold-h">
       <h2 id="hold-h">Holdings</h2>
@@ -145,6 +156,10 @@
               <input id="t-expd" name="expiryDate" type="date" required [min]="today" [(ngModel)]="expiryDate" /></div>
           }
         }
+        <details class="jbox" [open]="tradeNoteOpen" (toggle)="tradeNoteOpen = $any($event.target).open">
+          <summary>Journal note (optional)</summary>
+          <app-journal-fields [(value)]="tradeNote" [kind]="side" [price]="tradePrice()" [currency]="listingCurrency(tradeTicker)" [setups]="setups()" />
+        </details>
         <button class="btn ink sm" type="submit"
                 [disabled]="busy() || !tradeTicker.trim() || !tradeQty || (orderType !== 'market' && !orderPrice)">
           {{ busy() ? 'Placing…' : orderType === 'market' ? (side === 'buy' ? 'Buy at live price' : 'Sell at live price') : 'Place ' + orderType + ' order' }}</button>
@@ -218,6 +233,13 @@
             <div><label for="e-recv">Received ({{ other(entry.currency!) }})</label>
               <input id="e-recv" name="received" type="number" min="0" step="any" required [(ngModel)]="entry.quantity" /></div>
           }
+          @case ('split') {
+            <div><label for="e-sticker">Stock</label>
+              <input id="e-sticker" name="sticker" maxlength="15" autocomplete="off" required list="held" [(ngModel)]="entry.ticker" /></div>
+            <div><label for="e-ratio">New shares per old share</label>
+              <input id="e-ratio" name="ratio" type="number" min="0" step="any" required placeholder="4 for 4-for-1" [(ngModel)]="entry.quantity" /></div>
+            @if (entry.quantity && entry.quantity > 0 && entry.quantity !== 1) { <p class="soft hint">A {{ splitLabel(entry.quantity) }} split</p> }
+          }
           @default {
             <div><label for="e-ccy">Currency</label>
               <select id="e-ccy" name="ccy" [(ngModel)]="entry.currency"><option value="CAD">CAD</option><option value="USD">USD</option></select></div>
@@ -242,21 +264,29 @@
           <input id="e-price" name="price" type="number" min="0" step="any" required [(ngModel)]="entry.price" /></div>
         <div><label for="e-fee">Fee</label><input id="e-fee" name="fee" type="number" min="0" step="any" [(ngModel)]="entry.fee" /></div>
       </ng-template>
+      @if (entry.kind === 'buy' || entry.kind === 'sell') {
+        <details class="jbox" [open]="entryNoteOpen" (toggle)="entryNoteOpen = $any($event.target).open">
+          <summary>Journal note (optional)</summary>
+          <app-journal-fields [(value)]="entryNote" [kind]="entry.kind" [price]="entry.price ?? null" [currency]="listingCurrency(entry.ticker)" [setups]="setups()" />
+        </details>
+      }
       <button class="btn ink sm" type="submit" [disabled]="busy()">{{ busy() ? 'Saving…' : 'Add ' + kindLabel[entry.kind].toLowerCase() }}</button>
       @if (!paper() && formError()) { <p class="err" role="alert">{{ formError() }}</p> }
     </form>
     @if (!paper()) {
       <p class="note">Each entry is checked against the whole ledger: you can't sell shares you didn't hold on that date.
         US amounts count in {{ b }} at that day's exchange rate.</p>
+      <app-portfolio-import [portfolioId]="p.id" (imported)="onImported($event)" />
     }
   </section>
 
   <section class="block" aria-labelledby="ledger-h">
-    <h2 id="ledger-h">Ledger</h2>
+    <div class="ledger-head"><h2 id="ledger-h">Ledger</h2>
+      <a [routerLink]="['/admin/portfolios/journal']">Trade journal →</a></div>
     @if (p.transactions.length) {
       <div class="scroll">
         <table class="stack ledger">
-          <thead><tr><th>Date</th><th>Type</th><th>Details</th><th class="num">Cash</th><th>Note</th>@if (!paper()) { <th><span class="sr-only">Actions</span></th> }</tr></thead>
+          <thead><tr><th>Date</th><th>Type</th><th>Details</th><th class="num">Cash</th><th>Note</th><th>Journal</th>@if (!paper()) { <th><span class="sr-only">Actions</span></th> }</tr></thead>
           <tbody>
             @for (t of p.transactions; track t.id) {
               <tr>
@@ -265,10 +295,41 @@
                 <td data-l="Details">{{ describe(t) }}</td>
                 <td class="num" data-l="Cash">{{ cashText(t) }}</td>
                 <td data-l="Note" class="soft">{{ t.note }}</td>
+                <td data-l="Journal">
+                  @if (t.kind === 'buy' || t.kind === 'sell') {
+                    <span class="jcell">
+                      @if (t.journal; as j) {
+                        @if (j.setup) { <span class="tag">{{ j.setup }}</span> }
+                        @if (j.confidence) { <span class="soft">{{ j.confidence }}/5</span> }
+                      }
+                      <button class="linkish" type="button" (click)="editNote(t)" [attr.aria-expanded]="editing() === t.id"
+                              [attr.aria-label]="(t.journal ? 'Edit' : 'Add') + ' journal note for ' + kindLabel[t.kind] + ' of ' + t.ticker + ' on ' + t.day">
+                        {{ editing() === t.id ? 'Close' : t.journal ? 'Edit' : 'Add note' }}</button>
+                    </span>
+                  }
+                </td>
                 @if (!paper()) {
                   <td class="actions"><button class="btn line sm" type="button" (click)="removeEntry(t)" [attr.aria-label]="'Remove ' + kindLabel[t.kind] + ' on ' + t.day">Remove</button></td>
                 }
               </tr>
+              @if (editing() === t.id) {
+                <tr class="editor">
+                  <td [attr.colspan]="paper() ? 6 : 7">
+                    <div class="editor-box">
+                      <p class="soft ehead">Journal: {{ kindLabel[t.kind] }} {{ describe(t) }} on {{ t.day }}</p>
+                      <app-journal-fields [(value)]="noteDraft" [kind]="t.kind === 'sell' ? 'sell' : 'buy'" [price]="t.price" [currency]="t.currency"
+                                          [setups]="setups()" [withLesson]="true" />
+                      @if (t.journal?.snapshot; as sn) { <p class="soft snap">On {{ sn.day }}: {{ snapshotText(sn, t.currency) }}</p> }
+                      <div class="ebtns">
+                        <button class="btn ink sm" type="button" [disabled]="busy()" (click)="saveNote(t)">{{ busy() ? 'Saving…' : 'Save note' }}</button>
+                        @if (t.journal) { <button class="btn line sm" type="button" [disabled]="busy()" (click)="deleteNote(t)">Remove note</button> }
+                        <button class="linkish" type="button" (click)="editing.set(null)">Cancel</button>
+                      </div>
+                      @if (noteError()) { <p class="err" role="alert">{{ noteError() }}</p> }
+                    </div>
+                  </td>
+                </tr>
+              }
             }
           </tbody>
         </table>

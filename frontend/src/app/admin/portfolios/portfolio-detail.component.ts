@@ -3,18 +3,22 @@ import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 
-import { KIND_LABEL, money, pct, quantity } from './money';
+import { KIND_LABEL, money, pct, quantity, splitLabel } from './money';
+import { PortfolioActionsComponent, ledgerKey } from './portfolio-actions.component';
+import { PortfolioBenchmarkComponent } from './portfolio-benchmark.component';
+import { JournalFieldsComponent, blankNote, cleanNote, hasNote } from './journal-fields.component';
 import { PortfolioApiService } from './portfolio-api.service';
 import { PortfolioChartComponent } from './portfolio-chart.component';
+import { PortfolioImportComponent } from './portfolio-import.component';
 import { PortfolioRiskComponent } from './portfolio-risk.component';
-import { Currency, EntryKind, LedgerEntry, NewEntry, OrderStatus, PaperOrder, PortfolioDetail } from './portfolio.models';
+import { Currency, EntryKind, ImportResult, LedgerEntry, NewEntry, NoteDraft, OrderStatus, PaperOrder, PortfolioDetail, TradeSnapshot } from './portfolio.models';
 
 const CAD_SUFFIXES = ['.TO', '.V', '.NE', '.CN'];
 
 /** One portfolio: value, gains, holdings, history and its ledger, with trading (paper) or entry (tracked). */
 @Component({
   selector: 'app-portfolio-detail',
-  imports: [FormsModule, NgTemplateOutlet, RouterLink, PortfolioChartComponent, PortfolioRiskComponent],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, JournalFieldsComponent, PortfolioActionsComponent, PortfolioBenchmarkComponent, PortfolioChartComponent, PortfolioImportComponent, PortfolioRiskComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'chart-theme' },
   templateUrl: './portfolio-detail.component.html',
@@ -43,10 +47,12 @@ export class PortfolioDetailComponent implements OnInit {
   readonly paper = computed(() => this.p()?.kind === 'paper');
   readonly base = computed<Currency>(() => this.p()?.baseCurrency ?? 'CAD');
   readonly entryKinds = computed<EntryKind[]>(() =>
-    this.paper() ? ['deposit', 'withdraw'] : ['buy', 'sell', 'deposit', 'withdraw', 'dividend', 'exchange'],
+    this.paper() ? ['deposit', 'withdraw'] : ['buy', 'sell', 'deposit', 'withdraw', 'dividend', 'exchange', 'split'],
   );
   readonly heldTickers = computed(() => (this.p()?.holdings ?? []).map((h) => h.ticker));
   readonly negativeCash = computed(() => (this.p()?.cash ?? []).some((c) => c.amount < -0.005));
+  readonly ledgerKey = computed(() => { const p = this.p(); return p ? ledgerKey(p) : ''; });
+  readonly splitLabel = splitLabel;
   readonly realizedAndDividends = computed(() => {
     const s = this.p()?.summary;
     return s ? s.realized + s.dividends : 0;
@@ -68,6 +74,75 @@ export class PortfolioDetailComponent implements OnInit {
 
   // entry form
   entry: NewEntry = this.blankEntry('buy');
+
+  // trade journal
+  tradeNote: NoteDraft = blankNote();
+  entryNote: NoteDraft = blankNote();
+  noteDraft: NoteDraft = blankNote();
+  tradeNoteOpen = false;
+  entryNoteOpen = false;
+  readonly editing = signal<number | null>(null);
+  readonly noteError = signal('');
+  /** Setup tags used in this portfolio, offered as suggestions. */
+  readonly setups = computed(() => [...new Set((this.p()?.transactions ?? []).map((t) => t.journal?.setup).filter((s): s is string => !!s))].sort());
+
+  /** The price a paper trade's plan is measured from: the order price, or the latest close of a stock held. */
+  tradePrice(): number | null {
+    if (this.orderType !== 'market') return this.orderPrice || null;
+    const t = this.tradeTicker.trim().toUpperCase();
+    return this.p()?.holdings.find((h) => h.ticker === t)?.price ?? null;
+  }
+
+  editNote(t: LedgerEntry): void {
+    if (this.editing() === t.id) {
+      this.editing.set(null);
+      return;
+    }
+    const j = t.journal;
+    this.noteDraft = j ? { setup: j.setup, reason: j.reason, stop: j.stop, target: j.target, confidence: j.confidence, lesson: j.lesson } : blankNote();
+    this.noteError.set('');
+    this.editing.set(t.id);
+  }
+
+  saveNote(t: LedgerEntry): void {
+    this.busy.set(true);
+    this.noteError.set('');
+    this.api.saveNote(Number(this.id()), t.id, cleanNote(this.noteDraft)).subscribe({
+      next: (p) => {
+        this.busy.set(false);
+        this.set(p);
+        this.editing.set(null);
+        this.message.set('Journal note saved.');
+      },
+      error: (e: Error) => {
+        this.busy.set(false);
+        this.noteError.set(e.message);
+      },
+    });
+  }
+
+  deleteNote(t: LedgerEntry): void {
+    if (!confirm('Remove this journal note?')) return;
+    this.api.deleteNote(Number(this.id()), t.id).subscribe({
+      next: (p) => {
+        this.set(p);
+        this.editing.set(null);
+        this.message.set('Journal note removed.');
+      },
+      error: (e: Error) => this.noteError.set(e.message),
+    });
+  }
+
+  /** "close US$182.40 · RSI 61 · above its 50- and 200-day averages · score 74 · forecast up (58%)" */
+  snapshotText(s: TradeSnapshot, c: Currency): string {
+    const parts: string[] = [];
+    if (s.close !== null) parts.push(`close ${money(s.close, c)}`);
+    if (s.rsi !== null) parts.push(`RSI ${Math.round(s.rsi)}`);
+    if (s.trend) parts.push(s.trend === 'up' ? 'above its 50- and 200-day averages' : s.trend === 'down' ? 'below its 50- and 200-day averages' : 'between its 50- and 200-day averages');
+    if (s.score !== null) parts.push(`opportunity score ${Math.round(s.score)}`);
+    if (s.forecast) parts.push(`forecast ${s.forecast.direction} (${Math.round(s.forecast.confidence * 100)}% confidence)`);
+    return parts.join(' · ') || 'no saved prices then';
+  }
 
   /** Puts a sized buy in the trade form and moves there. */
   useSize(s: { ticker: string; quantity: number }): void {
@@ -146,6 +221,7 @@ export class PortfolioDetailComponent implements OnInit {
     this.message.set('');
     this.api.placeOrder(Number(this.id()), {
       side: this.side, type: this.orderType as 'limit' | 'stop', ticker, quantity: this.tradeQty, price: this.orderPrice, expires_on: expires,
+      journal: hasNote(this.tradeNote) ? cleanNote(this.tradeNote) : null,
     }).subscribe({
       next: (r) => {
         this.busy.set(false);
@@ -161,6 +237,8 @@ export class PortfolioDetailComponent implements OnInit {
         }
         this.tradeQty = null;
         this.orderPrice = null;
+        this.tradeNote = blankNote();
+        this.tradeNoteOpen = false;
       },
       error: (e: Error) => {
         this.busy.set(false);
@@ -201,7 +279,7 @@ export class PortfolioDetailComponent implements OnInit {
     this.busy.set(true);
     this.formError.set('');
     this.message.set('');
-    this.api.trade(Number(this.id()), this.side, ticker, this.tradeQty).subscribe({
+    this.api.trade(Number(this.id()), this.side, ticker, this.tradeQty, hasNote(this.tradeNote) ? cleanNote(this.tradeNote) : null).subscribe({
       next: (r) => {
         this.busy.set(false);
         this.set(r);
@@ -214,6 +292,8 @@ export class PortfolioDetailComponent implements OnInit {
         }
         this.message.set(msg);
         this.tradeQty = null;
+        this.tradeNote = blankNote();
+        this.tradeNoteOpen = false;
       },
       error: (e: Error) => {
         this.busy.set(false);
@@ -243,8 +323,11 @@ export class PortfolioDetailComponent implements OnInit {
     const body: NewEntry = { kind: e.kind, day: e.day, note: e.note?.trim() ?? '' };
     if (e.kind === 'buy' || e.kind === 'sell') {
       Object.assign(body, { ticker: e.ticker?.trim().toUpperCase(), quantity: e.quantity, price: e.price, fee: e.fee || 0 });
+      if (hasNote(this.entryNote)) body.journal = cleanNote(this.entryNote);
     } else if (e.kind === 'exchange') {
       Object.assign(body, { currency: e.currency, amount: e.amount, quantity: e.quantity });
+    } else if (e.kind === 'split') {
+      Object.assign(body, { ticker: e.ticker?.trim().toUpperCase(), quantity: e.quantity });
     } else {
       Object.assign(body, { currency: e.currency, amount: e.amount });
       if (e.kind === 'dividend' && e.ticker?.trim()) body.ticker = e.ticker.trim().toUpperCase();
@@ -258,6 +341,8 @@ export class PortfolioDetailComponent implements OnInit {
         this.set(p);
         this.message.set(`${KIND_LABEL[e.kind]} added.`);
         this.entry = { ...this.blankEntry(e.kind), day: e.day };
+        this.entryNote = blankNote();
+        this.entryNoteOpen = false;
       },
       error: (err: Error) => {
         this.busy.set(false);
@@ -272,6 +357,33 @@ export class PortfolioDetailComponent implements OnInit {
       next: (p) => {
         this.set(p);
         this.message.set('Entry removed.');
+      },
+      error: (e: Error) => this.error.set(e.message),
+    });
+  }
+
+  onImported(r: ImportResult): void {
+    this.set(r);
+    const left = [
+      r.left.duplicate ? `${r.left.duplicate} already in the ledger` : '',
+      r.left.skipped ? `${r.left.skipped} skipped` : '',
+      r.left.error ? `${r.left.error} with a problem` : '',
+      r.left.excluded ? `${r.left.excluded} left out` : '',
+    ].filter(Boolean);
+    this.message.set(`Imported ${r.imported} entr${r.imported === 1 ? 'y' : 'ies'}.${left.length ? ` Not imported: ${left.join(', ')}.` : ''}`);
+    document.getElementById('ledger-h')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  onActions(r: { portfolio: PortfolioDetail; message: string }): void {
+    this.set(r.portfolio);
+    this.message.set(r.message);
+  }
+
+  setTaxable(taxable: boolean): void {
+    this.api.update(Number(this.id()), { taxable }).subscribe({
+      next: (p) => {
+        this.set(p);
+        this.message.set(taxable ? 'Marked as a taxable account.' : 'Marked as a registered account.');
       },
       error: (e: Error) => this.error.set(e.message),
     });
@@ -296,12 +408,15 @@ export class PortfolioDetailComponent implements OnInit {
         return `${money(t.amount, t.currency)} to ${money(t.quantity, this.other(t.currency))}`;
       case 'dividend':
         return `${money(t.amount, t.currency)}${t.ticker ? ` from ${t.ticker}` : ''}`;
+      case 'split':
+        return `${t.ticker} ${splitLabel(t.quantity!)}`;
       default:
         return money(t.amount, t.currency);
     }
   }
 
   cashText(t: LedgerEntry): string {
+    if (t.kind === 'split') return '–';
     return (Object.entries(t.cash) as [Currency, number][]).map(([c, v]) => money(v, c, true)).join(' · ');
   }
 

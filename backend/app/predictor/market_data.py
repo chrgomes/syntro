@@ -91,7 +91,8 @@ def fetch_news_sentiment(ticker: str) -> pd.Series:
 
 
 # ---------------------------------------------------------------- assemble
-def load_live_data(md: MarketDataService, ticker: str, market: str | None, period: str = "5y"):
+def load_live_data(md: MarketDataService, ticker: str, market: str | None, period: str = "5y", *,
+                   sentiment: bool = True):
     """
     Returns (stock_df, market_df_or_None, sources) ready for a predictor.
     stock_df has Close, Volume, and when available EarningsSurprise and Sentiment.
@@ -123,10 +124,10 @@ def load_live_data(md: MarketDataService, ticker: str, market: str | None, perio
             stock["EarningsSurprise"] = es
             sources.append(f"{md.provider.label} earnings surprises ({int(es.notna().sum())} reports)")
 
-    sentiment = fetch_news_sentiment(ticker)
-    if not sentiment.empty:
+    news = fetch_news_sentiment(ticker) if sentiment else pd.Series(dtype=float)
+    if not news.empty:
         stock = stock.copy()
-        s = sentiment.reindex(stock.index)
+        s = news.reindex(stock.index)
         if s.notna().sum() >= 20:
             stock["Sentiment"] = s.fillna(0.0)   # no news = neutral
             sources.append(f"Alpha Vantage news sentiment ({int(s.notna().sum())} days with news)")

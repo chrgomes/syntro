@@ -1,0 +1,154 @@
+<div class="head">
+  <div>
+    <h1>Backtest</h1>
+    <p class="soft">Would trading on the forecasts have paid? Each day the model forecasts tomorrow from what was known that day,
+      the rule holds the stock when the forecast is up and cash when it isn't, and the result is set against simply holding the stock.
+      Research only, not investment advice.</p>
+  </div>
+  <div class="links">
+    <a routerLink="../lab" class="btn line sm">Performance Lab</a>
+    <a routerLink=".." class="btn line sm">Back to Predictor</a>
+  </div>
+</div>
+
+<form class="setup" (ngSubmit)="start()">
+  <div><label for="b-t">Stock</label>
+    <input id="b-t" name="ticker" maxlength="15" required autocomplete="off" placeholder="e.g. AAPL or RY.TO"
+           [ngModel]="form.ticker" (ngModelChange)="form.ticker = $event.toUpperCase()" /></div>
+  <div><label for="b-m">Market features</label>
+    <select id="b-m" name="market" [(ngModel)]="form.market">
+      <option value="auto">Auto (S&amp;P 500 or TSX)</option>
+      <option value="SPY">S&amp;P 500 (SPY)</option>
+      <option value="^GSPTSE">TSX Composite</option>
+      <option value="none">None</option>
+    </select></div>
+  <div><label for="b-model">Model</label>
+    <select id="b-model" name="model" [(ngModel)]="form.model">
+      <option value="Ridge regression">Ridge regression</option>
+      <option value="Gradient boosting">Gradient boosting (slow)</option>
+    </select></div>
+  <div><label for="b-y">Test period</label>
+    <select id="b-y" name="years" [(ngModel)]="form.years">
+      @for (y of [1, 2, 3, 4, 5, 6, 7]; track y) { <option [ngValue]="y">Last {{ y }} year{{ y === 1 ? '' : 's' }}</option> }
+    </select></div>
+  <div><label for="b-r">Retrain</label>
+    <select id="b-r" name="refit" [(ngModel)]="form.refit">
+      @for (r of refits; track r.value) { <option [ngValue]="r.value">{{ r.label }}</option> }
+    </select></div>
+  <div><label for="b-th">Trade when forecast beats (%)</label>
+    <input id="b-th" name="threshold" type="number" min="0" max="5" step="0.05" [(ngModel)]="form.threshold_pct" /></div>
+  <div><label for="b-c">Cost per trade (bps)</label>
+    <input id="b-c" name="cost" type="number" min="0" max="200" step="1" [(ngModel)]="form.cost_bps" /></div>
+  <div><label for="b-cash">Cash earns (% a year)</label>
+    <input id="b-cash" name="cash" type="number" min="0" max="20" step="0.25" [(ngModel)]="form.cash_rate_pct" /></div>
+  <label class="check"><input type="checkbox" name="short" [(ngModel)]="form.short" /> Sell short when the forecast is down</label>
+  <button class="btn ink sm" type="submit" [disabled]="starting() || running() || !form.ticker.trim()">
+    {{ running() ? 'Running…' : starting() ? 'Starting…' : 'Run backtest' }}</button>
+</form>
+<p class="note">A cost of 5 bps is 0.05% of each trade, for commission and spread. Takes {{ estimate() }}.</p>
+@if (error()) { <p class="err" role="alert">{{ error() }}</p> }
+
+@if (job(); as j) {
+  @if (j.running) {
+    <div class="progress" role="status">
+      <span>{{ j.stage }} for {{ j.ticker }}@if (j.total) { : {{ j.done }} of {{ j.total }} fits }…</span>
+      <span class="bar" aria-hidden="true"><span [style.width.%]="progress() * 100"></span></span>
+    </div>
+  } @else if (j.error) {
+    <p class="err" role="alert">{{ j.ticker }}: {{ j.error }}</p>
+  }
+}
+
+@if (result(); as r) {
+  @let s = r.strategy;
+  @let h = r.hold;
+  <p class="note period"><b>{{ r.ticker }}</b> {{ setup(r) }}@if (job()?.seconds) { Ran in {{ job()!.seconds }} s. }</p>
+
+  <section class="verdict" [class.good]="r.verdict.tone === 'good'" [class.bad]="r.verdict.tone === 'bad'" aria-label="Verdict">
+    <p>{{ r.verdict.text }}</p>
+  </section>
+
+  <div class="layout">
+    <section aria-labelledby="cmp-h">
+      <h2 id="cmp-h">Against holding the stock</h2>
+      <table class="cmp">
+        <thead><tr><th></th><th class="num">Following forecasts</th><th class="num">Holding</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Total return</th>
+            <td class="num"><b [class.up]="s.totalReturn > 0" [class.down]="s.totalReturn < 0">{{ pct(s.totalReturn, true) }}</b></td>
+            <td class="num" [class.up]="h.totalReturn > 0" [class.down]="h.totalReturn < 0">{{ pct(h.totalReturn, true) }}</td></tr>
+          <tr><th scope="row">Per year</th><td class="num"><b>{{ pct(s.cagr, true) }}</b></td><td class="num">{{ pct(h.cagr, true) }}</td></tr>
+          <tr><th scope="row">Worst fall from a peak</th><td class="num"><b>{{ pct(s.maxDrawdown) }}</b></td><td class="num">{{ pct(h.maxDrawdown) }}</td></tr>
+          <tr><th scope="row">Volatility (a year)</th><td class="num"><b>{{ pct(s.volatility) }}</b></td><td class="num">{{ pct(h.volatility) }}</td></tr>
+          <tr><th scope="row">Sharpe ratio</th><td class="num"><b>{{ num(s.sharpe) }}</b></td><td class="num">{{ num(h.sharpe) }}</td></tr>
+        </tbody>
+      </table>
+      <p class="note">Returns are after costs and include dividends (adjusted closes). Sharpe uses no risk-free rate.</p>
+    </section>
+
+    <section aria-labelledby="how-h">
+      <h2 id="how-h">How it traded</h2>
+      <dl class="facts">
+        <div><dt>In the market</dt><dd>{{ pct(s.exposure, false, 0) }} of days@if (s.shortShare) { <span class="soft">({{ pct(s.shortShare, false, 0) }} short)</span> }</dd></div>
+        <div><dt>Trades</dt><dd>{{ s.trades }} <span class="soft">changes of position</span></dd></div>
+        <div><dt>Costs paid</dt><dd>{{ pct(s.costs) }} <span class="soft">of the money, in all</span></dd></div>
+        <div><dt>Direction right</dt><dd>{{ pct(r.direction) }} <span class="soft">of days</span></dd></div>
+        <div><dt>Days in that gained</dt><dd>{{ pct(s.dayWinRate) }}</dd></div>
+      </dl>
+      <h3>Better than luck?</h3>
+      <p class="luck">
+        @if (r.luck.betterThanLuck) { <b class="up">Yes.</b> } @else { <b>Can't tell.</b> }
+        The same days in and out of the market, shuffled {{ r.luck.shuffles | number }} times, matched its result before costs
+        {{ pct(r.luck.pValue, false, 1) }} of the time (typical shuffle {{ pct(r.luck.median, true) }}, the rule {{ pct(r.luck.actual, true) }}).
+        @if (r.luck.betterThanLuck) { Under 5% is taken as better than luck. } @else { It takes under 5% to call it better than luck. }
+      </p>
+    </section>
+  </div>
+
+  <section class="block" aria-labelledby="chart-h">
+    <h2 id="chart-h">What $10,000 became</h2>
+    <app-backtest-chart [points]="r.curve" />
+  </section>
+
+  <section class="block" aria-labelledby="yr-h">
+    <h2 id="yr-h">Year by year</h2>
+    <div class="scroll">
+      <table class="stack years">
+        <thead><tr><th>Year</th><th class="num">Days</th><th class="num">Following forecasts</th><th class="num">Holding</th><th class="num">Difference</th></tr></thead>
+        <tbody>
+          @for (y of r.yearly; track y.year) {
+            <tr>
+              <td data-l="Year"><span>{{ y.year }}@if (y.days < 240) { <span class="soft"> (part)</span> }</span></td>
+              <td data-l="Days" class="num">{{ y.days }}</td>
+              <td data-l="Following forecasts" class="num" [class.up]="y.strategy > 0" [class.down]="y.strategy < 0">{{ pct(y.strategy, true) }}</td>
+              <td data-l="Holding" class="num" [class.up]="y.hold > 0" [class.down]="y.hold < 0">{{ pct(y.hold, true) }}</td>
+              <td data-l="Difference" class="num"><b>{{ pct(y.strategy - y.hold, true) }}</b></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="saved-h">
+    <h2 id="saved-h">Your saved forecasts for {{ r.ticker }}</h2>
+    @if (r.saved; as v) {
+      <p>{{ v.forecasts }} live forecast{{ v.forecasts === 1 ? '' : 's' }} with a real close, {{ v.first }} to {{ v.last }}. Holding the stock only on
+        the {{ v.taken }} days forecast up made {{ pct(v.strategy, true, 2) }} a forecast on average, against {{ pct(v.hold, true, 2) }} for holding on every one of those days.
+        @if (v.averageSkipped !== null) { Days it would have sat out moved {{ pct(v.averageSkipped, true, 2) }} on average. }</p>
+      <p class="note">These were made live, so nothing in them could have seen the future, but there are usually too few to judge: see the Performance Lab for margins of error. No costs.</p>
+    } @else {
+      <p class="note">No live forecasts for {{ r.ticker }} with a real close yet. Run forecasts on the Predictor page and check them in the Performance Lab once the days have passed.</p>
+    }
+  </section>
+
+  <details class="method">
+    <summary>How the backtest works</summary>
+    <ul>
+      <li>For each day in the test period, the model only learns from earlier days: it's retrained every {{ r.rules.refit }} trading days on everything before.</li>
+      <li>Every feature group is used. The live Predictor drops groups that its factor test finds useless, but that test looks at the whole history, so using it here would peek at the future. News sentiment is left out, as it only covers recent months.</li>
+      <li>The rule decides at each close and holds until the next close, at that close. Real fills differ: a cost per trade stands in for spread and commission.</li>
+      <li>A good result on one stock and one period proves little: try others, and change one setting at a time. Trying many settings and keeping the best is itself a way to fool yourself.</li>
+    </ul>
+  </details>
+}

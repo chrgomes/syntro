@@ -13,12 +13,13 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
-from .base import MarketDataError, TTLCache, normalize_index, validate_ticker
+from .base import ACTION_COLUMNS, MarketDataError, TTLCache, empty_actions, normalize_index, validate_ticker
 
 PRICE_TTL = 15 * 60            # daily history: 15 minutes
 QUOTE_TTL = 30                 # live quote: 30 seconds
 EARNINGS_TTL = 12 * 60 * 60
 PROFILE_TTL = 6 * 60 * 60
+ACTIONS_TTL = 12 * 60 * 60
 SUMMARY_CHARS = 900
 
 
@@ -167,3 +168,22 @@ class YahooProvider:
             return out[~out.index.duplicated(keep="last")].sort_index()
 
         return self.cache.get(("earnings", ticker), EARNINGS_TTL, fetch)
+
+    def actions(self, ticker: str) -> pd.DataFrame:
+        ticker = validate_ticker(ticker)
+
+        def fetch():
+            try:
+                raw = _yf().Ticker(ticker).get_actions(period="max")
+            except Exception as exc:
+                raise MarketDataError(f"Yahoo Finance request for {ticker}'s dividends and splits failed: {exc}") from exc
+            if raw is None or raw.empty:
+                return empty_actions()
+            raw = raw.rename(columns={"Stock Splits": "Splits"})
+            for c in ACTION_COLUMNS:
+                if c not in raw:
+                    raw[c] = 0.0
+            out = normalize_index(raw[ACTION_COLUMNS].astype(float).fillna(0.0))
+            return out[(out["Dividends"] > 0) | (out["Splits"] > 0)]
+
+        return self.cache.get(("actions", ticker), ACTIONS_TTL, fetch)

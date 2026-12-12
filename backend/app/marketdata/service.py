@@ -10,7 +10,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 
 import pandas as pd
 from sqlalchemy import func, select
@@ -37,6 +37,9 @@ class History:
 
 def _num(value) -> float | None:
     return None if value is None or pd.isna(value) else float(value)
+
+
+_rebased: dict[str, date] = {}      # ticker -> latest event its saved closes were brought up to, this process
 
 
 def refresh_period(saved: dict | None) -> str:
@@ -127,6 +130,32 @@ class MarketDataService:
         )
         return frame.astype(float)
 
+    def rebase(self, ticker: str, events: pd.DataFrame) -> bool:
+        """
+        Saved closes are adjusted for the dividends and splits known when they were fetched; a later
+        refresh only rewrites recent days. When the latest event in `events` (actions()) came after
+        some earlier day was fetched, fetch the whole saved range again so every close is on the same
+        basis. Returns whether it did. Once per event per process.
+        """
+        if events is None or events.empty:
+            return False
+        ticker = validate_ticker(ticker)
+        last = events.index.max().date()
+        if _rebased.get(ticker) == last:
+            return False
+        stale = self.db.scalar(select(func.min(PriceBar.day)).where(
+            PriceBar.ticker == ticker, PriceBar.day < last, PriceBar.fetched_at < datetime(last.year, last.month, last.day)))
+        _rebased[ticker] = last
+        if stale is None:
+            return False
+        period = "10y" if (date.today() - stale).days > 5 * 365 - 10 else "5y"
+        try:
+            self.save(ticker, self.provider.history(ticker, period))
+        except MarketDataError:
+            _rebased.pop(ticker, None)
+            return False
+        return True
+
     def coverage(self, tickers: list[str]) -> dict[str, dict]:
         """{ticker: {days, first, last}} for saved bars."""
         if not tickers:
@@ -172,3 +201,6 @@ class MarketDataService:
 
     def profile(self, ticker: str) -> dict:
         return self.provider.profile(ticker)
+
+    def actions(self, ticker: str) -> pd.DataFrame:
+        return self.provider.actions(ticker)

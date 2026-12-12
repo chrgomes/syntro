@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, throwError } from 'rxjs';
 
-import { NewEntry, NewOrder, NewPortfolio, OrderResult, PortfolioDetail, PortfolioListItem, PortfolioRisk, PositionSize, TradeResult } from './portfolio.models';
+import { ActionPick, BenchmarkComparison, CorporateActions, Journal, NoteDraft, ImportOptions, ImportPreview, ImportResult, NewEntry, NewOrder, NewPortfolio, OrderResult, PortfolioDetail, TaxReport, PortfolioListItem, PortfolioRisk, PositionSize, TradeResult } from './portfolio.models';
 
 /** Admin portfolios API. The admin auth interceptor adds the Bearer token. */
 @Injectable({ providedIn: 'root' })
@@ -22,7 +22,7 @@ export class PortfolioApiService {
     return this.wrap(this.http.get<PortfolioDetail>(`${this.base}/${id}`));
   }
 
-  update(id: number, changes: { name?: string; note?: string }): Observable<PortfolioDetail> {
+  update(id: number, changes: { name?: string; note?: string; taxable?: boolean; benchmark?: string }): Observable<PortfolioDetail> {
     return this.wrap(this.http.patch<PortfolioDetail>(`${this.base}/${id}`, changes));
   }
 
@@ -39,8 +39,32 @@ export class PortfolioApiService {
   }
 
   /** Paper portfolios: buy or sell at the live price. */
-  trade(id: number, side: 'buy' | 'sell', ticker: string, quantity: number): Observable<TradeResult> {
-    return this.wrap(this.http.post<TradeResult>(`${this.base}/${id}/trade`, { side, ticker, quantity }));
+  trade(id: number, side: 'buy' | 'sell', ticker: string, quantity: number, journal?: NoteDraft | null): Observable<TradeResult> {
+    return this.wrap(this.http.post<TradeResult>(`${this.base}/${id}/trade`, { side, ticker, quantity, journal: journal ?? null }));
+  }
+
+  /** Adds or changes a buy's or sell's journal note. */
+  saveNote(id: number, entryId: number, note: NoteDraft): Observable<PortfolioDetail> {
+    return this.wrap(this.http.put<PortfolioDetail>(`${this.base}/${id}/transactions/${entryId}/journal`, note));
+  }
+
+  deleteNote(id: number, entryId: number): Observable<PortfolioDetail> {
+    return this.wrap(this.http.delete<PortfolioDetail>(`${this.base}/${id}/transactions/${entryId}/journal`));
+  }
+
+  journal(portfolioId?: number | null): Observable<Journal> {
+    const params = portfolioId ? new HttpParams().set('portfolio_id', portfolioId) : undefined;
+    return this.wrap(this.http.get<Journal>('/api/admin/journal', { params }));
+  }
+
+  journalCsv(portfolioId?: number | null): Observable<Blob> {
+    const params = portfolioId ? new HttpParams().set('portfolio_id', portfolioId) : undefined;
+    return this.wrap(this.http.get('/api/admin/journal/export.csv', { params, responseType: 'blob' }));
+  }
+
+  benchmark(id: number, ticker?: string | null): Observable<BenchmarkComparison> {
+    const params = ticker ? new HttpParams().set('ticker', ticker) : undefined;
+    return this.wrap(this.http.get<BenchmarkComparison>(`${this.base}/${id}/benchmark`, { params }));
   }
 
   /** Paper portfolios: a limit or stop order, filled in the background once its price is met. */
@@ -50,6 +74,49 @@ export class PortfolioApiService {
 
   cancelOrder(id: number, orderId: number): Observable<PortfolioDetail> {
     return this.wrap(this.http.delete<PortfolioDetail>(`${this.base}/${id}/orders/${orderId}`));
+  }
+
+  /** Tracked portfolios: what a broker CSV would add, without saving. */
+  importPreview(id: number, file: File, options: Partial<ImportOptions>): Observable<ImportPreview> {
+    return this.wrap(this.http.post<ImportPreview>(`${this.base}/${id}/import/preview`, this.importForm(file, options)));
+  }
+
+  /** Saves the CSV's ready rows, all or nothing. */
+  importCommit(id: number, file: File, options: Partial<ImportOptions>): Observable<ImportResult> {
+    return this.wrap(this.http.post<ImportResult>(`${this.base}/${id}/import`, this.importForm(file, options)));
+  }
+
+  /** Capital gains across the tracked portfolios marked taxable. */
+  taxReport(year: number): Observable<TaxReport> {
+    return this.wrap(this.http.get<TaxReport>('/api/admin/tax-report', { params: { year } }));
+  }
+
+  taxCsv(year: number): Observable<Blob> {
+    return this.wrap(this.http.get('/api/admin/tax-report/export.csv', { params: { year }, responseType: 'blob' }));
+  }
+
+  actions(id: number): Observable<CorporateActions> {
+    return this.wrap(this.http.get<CorporateActions>(`${this.base}/${id}/actions`));
+  }
+
+  applyActions(id: number, items: ActionPick[]): Observable<{ added: number; actions: CorporateActions; portfolio: PortfolioDetail }> {
+    return this.wrap(this.http.post<{ added: number; actions: CorporateActions; portfolio: PortfolioDetail }>(
+      `${this.base}/${id}/actions/apply`, { items }));
+  }
+
+  dismissActions(id: number, ids: string[]): Observable<{ dismissed: number; actions: CorporateActions }> {
+    return this.wrap(this.http.post<{ dismissed: number; actions: CorporateActions }>(`${this.base}/${id}/actions/dismiss`, { ids }));
+  }
+
+  restoreActions(id: number): Observable<{ restored: number; actions: CorporateActions }> {
+    return this.wrap(this.http.post<{ restored: number; actions: CorporateActions }>(`${this.base}/${id}/actions/restore`, {}));
+  }
+
+  private importForm(file: File, options: Partial<ImportOptions>): FormData {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    form.append('options', JSON.stringify(options));
+    return form;
   }
 
   refresh(id: number): Observable<{ refreshed: string[]; failed: { ticker: string; error: string }[]; portfolio: PortfolioDetail }> {

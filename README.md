@@ -14,11 +14,11 @@ syntro-app/
 │   │   ├── security.py     password hashing, JWT admin sessions
 │   │   ├── seed.py         categories, settings keys, first admin, optional sample articles
 │   │   ├── marketdata/     market data adapter: Yahoo provider, saved daily prices
-│   │   ├── predictor/      admin Predictor: engine, model input, run scoring
+│   │   ├── predictor/      admin Predictor: engine, model input, run scoring, Performance Lab, backtest
 │   │   ├── research/       DuckDB analytics, Parquet export, QuantStats risk and reports, scores, indicators
-│   │   ├── portfolio/      portfolio ledger engine (costs, gains, currencies, history), risk, and its service
+│   │   ├── portfolio/      portfolio ledger engine (costs, gains, currencies, history), risk, CSV import, dividends and splits, benchmark, journal, tax, service
 │   │   ├── alerts/         price alert and order rules, the checker and its background scheduler
-│   │   └── routers/        public.py, contact.py, admin.py, predictor.py, market.py, portfolio.py, alerts.py
+│   │   └── routers/        public.py, contact.py, admin.py, predictor.py, market.py, portfolio.py, alerts.py, tax.py, journal.py
 │   ├── migrations/     Alembic migrations (0001 = baseline schema, then one file per change)
 │   ├── .env.example    local settings (copy to backend/.env)
 │   └── tests/          API, predictor and migration tests
@@ -231,7 +231,7 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 **Portfolios** (`/admin/portfolios`, admin sign-in required):
 
 - Each portfolio reports in Canadian or US dollars and is either **tracked** (real holdings: enter each buy,
-  sell, deposit, withdrawal, dividend and currency exchange yourself) or **paper** (practice with pretend cash:
+  sell, deposit, withdrawal, dividend, currency exchange and split yourself) or **paper** (practice with pretend cash:
   trades fill at the live price with no fee and can't be edited or removed afterwards).
 - Cash is kept in CAD and USD separately. US amounts count in the base currency at that day's USD/CAD close
   (`USDCAD=X`, saved like any other price), so a US stock's cost is fixed in CAD when it's bought, as Canada's
@@ -242,7 +242,10 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   at today's rate. An exchange more than 10% from that day's market rate is refused as a likely typo.
 - The page shows value, gain on money put in, the day's change, unrealized and realized gains, dividends and
   fees; holdings with weights; currency exposure; a value-over-time chart against net deposits; and the ledger.
-  Past values use dividend-adjusted closes, so they read slightly low before each dividend. Only US and Canadian
+  Past values use closes before dividends (Yahoo's dividends taken back out of its adjusted closes; adjusted
+  for splits), so a dividend counts once, when the ledger records it. When a dividend or split has happened since
+  some of a stock's closes were saved, its saved range is fetched again so every close is on the same basis.
+  Only US and Canadian
   listings (`.TO`, `.V`, `.NE`, `.CN`) are supported. Logic: `app/portfolio/engine.py` (no database or network).
 - **Risk** (`app/portfolio/risk.py`, no database or network), for what the portfolio holds now:
   - *Value at risk* and *expected shortfall*, at 95% and 99%, by historical simulation over the last year of
@@ -267,6 +270,73 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   fill that fails is marked rejected, with the reason. A sell order can't be for more shares than are held less
   other open sell orders, and an order price more than 5× from the market (or under a fifth of it) is refused as
   a likely typo.
+
+- **Import from a broker CSV** (tracked portfolios). Export your account activity as CSV from the broker's
+  website and choose it under the entry form. The columns are matched by their headers (date, action, symbol,
+  quantity, price, amount, commission, currency, exchange, description) and each action by keywords (Buy,
+  Sell, DIV, CON, FXT, ...); both can be changed in the preview. Interest, fees and tax withheld are skipped
+  unless you map them. A currency conversion listed as two rows on the same day becomes one exchange. Canadian
+  stocks listed without a suffix get `.TO` (or another suffix you pick), and an exchange column (TSX, TSXV, NEO,
+  CSE) sets it too. Rows already in the ledger are marked and left out, so a file can be imported again after
+  adding newer activity. Everything is checked with the whole ledger before anything is saved: all or nothing.
+  No particular broker's format is assumed: check the preview against your statement.
+- **Dividends and splits picked up automatically**. Each portfolio's page checks Yahoo Finance's dividend and
+  split records for every stock it has held, and lists under *To review* what the ledger doesn't have yet:
+  - a *split* when shares were held the day before it and no split for that stock is recorded within a week;
+  - a *dividend* when shares were held the day before its ex-date and no dividend from that stock is recorded
+    between 5 days before and 45 days after it (so dividends from an imported CSV aren't suggested twice). The
+    amount is the shares held then times the dividend paid then (Yahoo's figures are adjusted for later
+    splits, so they're multiplied back by the splits the ledger records after it). US dividends suggest 15%
+    withheld (the treaty rate for a Canadian resident), which can be changed per row (0% in an RRSP); the
+    amount recorded is net, with the gross and the tax withheld in the note.
+  Nothing is added until you tick rows and confirm, all or nothing. The date recorded is the ex-date unless you
+  change it to the payment date. Dismissed rows aren't suggested again (they can be brought back). A stock's
+  dividends wait while one of its splits is undecided, since the shares held depend on it.
+  A *split* is also an entry type of its own (new shares per old share: 4 for a 4-for-1 split, 0.1 for a
+  1-for-10 consolidation). It multiplies the shares held and keeps their cost, takes effect before that day's
+  trades, and counts in the capital gains report's cost base per share. So enter trades as they happened and
+  add the splits since. In a paper portfolio, a split also adjusts open orders for that stock. Logic:
+  `app/portfolio/actions.py` (no database or network).
+- **Capital gains report** (`/admin/portfolios/tax`): for a calendar year, the sales and dividends of the
+  tracked portfolios marked *taxable*, in Canadian dollars. The adjusted cost base is pooled across all
+  taxable portfolios, as Canada requires for identical shares, with commissions in the cost and as selling
+  costs, and US amounts at each day's USD/CAD close. Superficial losses (bought back within 30 days, in any
+  account, and still held 30 days after) are denied in proportion and added to the cost of the shares bought
+  back, or lost if they were bought back in a registered account. Mark registered accounts (TFSA, RRSP, ...)
+  on the portfolio's page to leave them out. Shows net gain, the taxable part (50%), dividends split
+  Canadian and foreign, the cost base carried forward, and downloads a CSV. Leaves out currency gains on US
+  cash, options, return of capital, and mergers or spin-offs not entered as trades. Dividends count as
+  recorded: for US dividends that's net of tax withheld, so add the withholding back (and claim it as a
+  foreign tax credit) from the slips. A starting point to check
+  against the broker's slips, not tax advice. Logic: `app/portfolio/tax.py` (no database or network).
+- **Against a benchmark**: each portfolio's page compares it with an index fund: the S&P/TSX 60 (XIU) for a
+  CAD portfolio and the S&P 500 (SPY) for a USD one by default, or another from the list or any US or Canadian
+  ticker (the choice is saved per portfolio). In the portfolio's currency, with the benchmark converted at each
+  day's USD/CAD close and its dividends reinvested:
+  - *time-weighted returns* over 1 and 3 months, the year to date, 1, 3 and 5 years and since the start (and
+    yearly from a year on): each day's gain on what was held, chained, so deposits and withdrawals don't count
+    as performance, the way funds report;
+  - what $10,000 grew to in each, on one chart;
+  - *the same money*: every deposit buying the benchmark on its day and every withdrawal selling it, against what
+    the portfolio is worth;
+  - volatility, worst fall, beta and correlation against it.
+  Cash below zero (buys entered without the deposits that paid for them) counts as money put in when spent.
+  Logic: `app/portfolio/benchmark.py` (no database or network).
+- **Trade journal** (`/admin/portfolios/journal`): a note on any buy or sell, written when trading (the paper
+  trade and order forms, and the entry form, have an optional *Journal note*) or later from the ledger: a setup
+  tag (your own words, such as "Breakout"), why, a stop and a target (buys; the form shows the risk, reward and
+  their ratio), confidence 1-5, and what you learned. A buy's note also keeps what the tools said on its day:
+  the close, RSI, trend against the 50- and 200-day averages, the opportunity score and the latest forecast (each
+  from the week before, if saved). A limit or stop order's note is saved on the trade when it fills; a stop or
+  target the fill price went past is left out, and the note says so.
+  The journal groups buys and sells into *trades*: from a buy into a stock not held until it's all sold again.
+  For each: the gain and return at average cost, days held, *R* (the gain divided by the risk planned at entry,
+  (price - stop) x shares for each buy with a stop) and how it went against its plan, using daily closes: kept
+  to the stop (sold within 3 trading days of a close at or below it), held past the stop (with the loss beyond
+  the planned risk), reached the target, or sold before either. Statistics over closed trades: win rate, average
+  win and loss, average R and total gain in CAD, by setup, by confidence, by plan outcome, and by whether the
+  score or forecast favoured the buy. Filter by portfolio, status, setup or stock; download as CSV.
+  Logic: `app/portfolio/journal.py` (no database or network).
 
 **Alerts** (`/admin/alerts`, admin sign-in required):
 
@@ -317,6 +387,15 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   Archived runs count. When the same stock and day was forecast more than once by the same model version,
   only the first run counts, so re-running until a forecast looks right can't help the record. Filter by
   stock, model version and forecast days.
+- **Backtest** (`/admin/predictor/backtest`): the forecasts used as a trading rule over the last 1 to 7 years.
+  Each day the model forecasts the next day from earlier data only (retrained weekly, monthly or quarterly on
+  everything before); the rule holds the stock when the forecast is above a threshold and cash otherwise
+  (optionally short below minus it), paying a cost per trade. It's compared with holding the stock (total return,
+  return a year, worst fall, volatility, Sharpe, year by year, and a chart of $10,000), and tested against luck:
+  the same days in the market shuffled 1,000 times. Every feature group is used, since the live factor test looks
+  at the whole history, and news sentiment is left out. It also shows the stock's saved live forecasts as one-day
+  trades. Runs in the background (gradient boosting takes a minute or more); results aren't saved.
+  Logic: `app/predictor/backtest.py` (no database or network).
 - **Model versions.** Each run records the model version that made it (`model_versions`), and the history
   page filters and scores by version. To change the model, edit it and bump `version` in
   `app/predictor/adapter.py`: if its settings change without a bump, saving a run fails with a message
@@ -358,6 +437,7 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | POST | `/api/admin/predictor/runs/check` | Score due runs against real closes |
 | POST/GET | `/api/admin/predictor/batch` | Forecast every watched stock in the background / its progress |
 | GET | `/api/admin/predictor/lab?ticker=&model_version_id=&since=&until=` | Performance Lab report |
+| POST, GET | `/api/admin/predictor/backtest` | Start a backtest in the background; its progress and result |
 | GET/POST/PATCH/DELETE | `/api/admin/market/watchlist[/{id}]` | Market dashboard watchlist |
 | POST | `/api/admin/market/refresh` | Fetch and save recent prices for the watchlist and benchmarks |
 | GET | `/api/admin/market/quotes?tickers=`, `/history/{ticker}?period=` | Live quotes, chart prices |
@@ -374,6 +454,13 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET | `/api/admin/portfolios/{id}/risk` | Value at risk, risk contributions, stress tests and what-ifs |
 | GET | `/api/admin/portfolios/{id}/size?ticker=&risk_pct=&max_pct=&atr_mult=&entry=&stop=` | Position size for a stop |
 | POST, DELETE | `/api/admin/portfolios/{id}/orders[/{oid}]` | Paper limit or stop order; cancel an open one |
+| POST | `/api/admin/portfolios/{id}/import/preview`, `/api/admin/portfolios/{id}/import` | Broker CSV: preview the entries; save them (tracked) |
+| GET | `/api/admin/portfolios/{id}/actions` | Dividends and splits from the market data that the ledger doesn't have yet |
+| POST | `/api/admin/portfolios/{id}/actions/apply`, `.../dismiss`, `.../restore` | Add chosen ones (all or nothing); hide chosen ones; bring back dismissed ones |
+| GET | `/api/admin/portfolios/{id}/benchmark?ticker=` | Time-weighted returns against a benchmark (saved with `PATCH /api/admin/portfolios/{id}` `{"benchmark": ...}`) |
+| PUT, DELETE | `/api/admin/portfolios/{id}/transactions/{tid}/journal` | Add or change a buy's or sell's journal note; remove it |
+| GET | `/api/admin/journal?portfolio_id=`, `/api/admin/journal/export.csv` | Trades with notes, results and statistics; as CSV |
+| GET | `/api/admin/tax-report?year=`, `/api/admin/tax-report/export.csv?year=` | Capital gains report for the taxable portfolios; as CSV |
 | GET, POST, PATCH, DELETE | `/api/admin/alerts[/{id}]` | Price alerts |
 | POST, GET | `/api/admin/alerts/check`, `/api/admin/alerts/status` | Check orders and alerts now; the background checker's state |
 | GET, POST | `/api/admin/notifications`, `/api/admin/notifications/read` | Notifications with the unread count; mark read |

@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone
 
 from sqlalchemy import (JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint,
-                        event, inspect)
+                        event, inspect, true)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -229,21 +229,26 @@ class Portfolio(Base):
     base_currency: Mapped[str] = mapped_column(String(3))           # CAD | USD
     kind: Mapped[str] = mapped_column(String(8), default="tracked")  # tracked | paper
     note: Mapped[str] = mapped_column(String(300), default="")
+    # Tracked: a non-registered account whose sales count for capital gains (False: TFSA, RRSP, ...)
+    taxable: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    benchmark: Mapped[str | None] = mapped_column(String(15), nullable=True)   # none: by base currency
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     transactions: Mapped[list["PortfolioTransaction"]] = relationship(
         back_populates="portfolio", cascade="all, delete-orphan",
         order_by="(PortfolioTransaction.day, PortfolioTransaction.id)")
+    dismissed_actions: Mapped[list["DismissedAction"]] = relationship(cascade="all, delete-orphan")
 
 
 class PortfolioTransaction(Base):
     """
     One ledger entry. buy/sell: ticker, quantity, price (per share, in the listing's currency) and
-    fee. deposit/withdraw/dividend: amount. Every entry moves cash in its currency (CAD or USD).
+    fee. deposit/withdraw/dividend: amount. split: ticker, quantity (new shares per old share).
+    Every entry but a split moves cash in its currency (CAD or USD).
     """
     __tablename__ = "portfolio_transactions"
     id: Mapped[int] = mapped_column(primary_key=True)
     portfolio_id: Mapped[int] = mapped_column(ForeignKey("portfolios.id", ondelete="CASCADE"), index=True)
-    kind: Mapped[str] = mapped_column(String(8))                     # buy | sell | deposit | withdraw | dividend
+    kind: Mapped[str] = mapped_column(String(8))                     # buy | sell | deposit | withdraw | dividend | exchange | split
     day: Mapped[date] = mapped_column(Date)
     ticker: Mapped[str | None] = mapped_column(String(15), nullable=True)
     quantity: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -254,6 +259,43 @@ class PortfolioTransaction(Base):
     note: Mapped[str] = mapped_column(String(300), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     portfolio: Mapped[Portfolio] = relationship(back_populates="transactions")
+    journal: Mapped["TradeNote | None"] = relationship(back_populates="transaction", cascade="all, delete-orphan",
+                                                        uselist=False, lazy="selectin")
+
+
+class TradeNote(Base):
+    """
+    The trade journal's note on one buy or sell: why it was made, the plan (stop and target, per
+    share in the listing's currency, in the shares of the time), confidence 1-5, and afterwards what
+    was learned. `snapshot` holds what the tools said on the trade's day: the opportunity score, the
+    latest forecast, RSI and trend.
+    """
+    __tablename__ = "trade_notes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    transaction_id: Mapped[int] = mapped_column(
+        ForeignKey("portfolio_transactions.id", ondelete="CASCADE"), unique=True)
+    setup: Mapped[str] = mapped_column(String(40), default="")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    stop: Mapped[float | None] = mapped_column(Float, nullable=True)
+    target: Mapped[float | None] = mapped_column(Float, nullable=True)
+    confidence: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    lesson: Mapped[str] = mapped_column(Text, default="")
+    snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+    transaction: Mapped[PortfolioTransaction] = relationship(back_populates="journal")
+
+
+class DismissedAction(Base):
+    """A dividend or split from the market data that the admin chose not to add to a portfolio."""
+    __tablename__ = "dismissed_actions"
+    __table_args__ = (UniqueConstraint("portfolio_id", "ticker", "kind", "day", name="uq_dismissed_action"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    portfolio_id: Mapped[int] = mapped_column(ForeignKey("portfolios.id", ondelete="CASCADE"), index=True)
+    ticker: Mapped[str] = mapped_column(String(15))
+    kind: Mapped[str] = mapped_column(String(8))                     # dividend | split
+    day: Mapped[date] = mapped_column(Date)                          # ex-date
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
 class PaperOrder(Base):
@@ -280,6 +322,7 @@ class PaperOrder(Base):
     message: Mapped[str] = mapped_column(String(300), default="")   # why it was rejected
     last_price: Mapped[float | None] = mapped_column(Float, nullable=True)
     checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    journal: Mapped[dict | None] = mapped_column(JSON, nullable=True)   # trade note to save when it fills
 
 
 class PriceAlert(Base):

@@ -49,6 +49,15 @@ class MarketDataProvider(Protocol):
         """EPS surprise fractions indexed by the day the market could react; empty if none."""
         ...
 
+    def actions(self, ticker: str) -> pd.DataFrame:
+        """
+        Dividends and stock splits, oldest first, indexed by ex-date (tz-naive, normalized, named
+        Date). Columns: Dividends (cash per share, adjusted for later splits as the prices are; 0
+        on split days) and Splits (new shares per old share; 0 on dividend days). Empty when there
+        are none. Raises MarketDataError when the provider fails.
+        """
+        ...
+
     def profile(self, ticker: str) -> dict:
         """
         What the company or fund is: {ticker, name, type, sector, industry, exchange, country,
@@ -79,6 +88,14 @@ class TTLCache:
     def clear(self) -> None:
         with self._lock:
             self._data.clear()
+
+
+ACTION_COLUMNS = ["Dividends", "Splits"]
+
+
+def empty_actions() -> pd.DataFrame:
+    return pd.DataFrame({c: pd.Series(dtype=float) for c in ACTION_COLUMNS},
+                        index=pd.DatetimeIndex([], name="Date"))
 
 
 def normalize_index(df: pd.DataFrame) -> pd.DataFrame:

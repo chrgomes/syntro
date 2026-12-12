@@ -9,6 +9,11 @@ and its gain in CAD includes the currency's move since.
 
 Cost: average cost. A buy adds its price times quantity plus the fee; a sell removes the average
 cost of the shares sold, and the difference from its proceeds (less the fee) is realized gain.
+
+Splits: a "split" entry multiplies the shares held by its ratio (in `quantity`: 4 for a 4-for-1
+split, 0.1 for a 1-for-10 consolidation) and leaves the cost alone. It takes effect at the start of
+its day, before that day's trades. Saved closes are adjusted for every split since, so the daily
+history counts shares bought before a split as the shares they became.
 """
 from __future__ import annotations
 
@@ -19,7 +24,9 @@ from datetime import date
 import pandas as pd
 
 CURRENCIES = ("CAD", "USD")
-KINDS = ("buy", "sell", "deposit", "withdraw", "dividend", "exchange")
+KINDS = ("buy", "sell", "deposit", "withdraw", "dividend", "exchange", "split")
+TRADES = ("buy", "sell")
+MIN_SPLIT, MAX_SPLIT = 0.001, 1000.0      # split ratios accepted
 CAD_SUFFIXES = (".TO", ".V", ".NE", ".CN")
 FX_TICKER = "USDCAD=X"          # Canadian dollars per US dollar
 EPS = 1e-9
@@ -67,6 +74,8 @@ class Tx:
             return self.quantity * self.price - self.fee
         if self.kind == "withdraw":
             return -self.amount
+        if self.kind == "split":
+            return 0.0
         return self.amount                      # deposit, dividend
 
 
@@ -94,8 +103,38 @@ FxFn = Callable[[str, str, date], float]   # (from currency, to currency, day) -
 
 
 def ordered(txs: list[Tx]) -> list[Tx]:
-    """Ledger order: by day, then by entry (new entries, without an id, last on their day)."""
-    return sorted(txs, key=lambda t: (t.day, t.id if t.id is not None else float("inf")))
+    """Ledger order: by day, splits first on their day, then by entry (new entries, without an id,
+    last on their day)."""
+    return sorted(txs, key=lambda t: (t.day, t.kind != "split", t.id if t.id is not None else float("inf")))
+
+
+def shares(txs: list[Tx], *, before: date | None = None, through: date | None = None) -> dict[str, float]:
+    """Shares of each stock held before the start of `before`, or at the end of `through` (all
+    entries when neither is given), splits applied. Stocks no longer held are left out."""
+    out: dict[str, float] = {}
+    for t in ordered(txs):
+        if (before is not None and t.day >= before) or (through is not None and t.day > through):
+            break
+        if t.kind in TRADES:
+            out[t.ticker] = out.get(t.ticker, 0.0) + (t.quantity if t.kind == "buy" else -t.quantity)
+        elif t.kind == "split" and t.ticker in out:
+            out[t.ticker] *= t.quantity
+    return {k: v for k, v in out.items() if v > EPS}
+
+
+def later_splits(txs: list[Tx]) -> dict[int, float]:
+    """For each trade (by its place in ledger order), the product of the ratios of its stock's
+    splits that come after it: what one share then is now."""
+    out: dict[int, float] = {}
+    factor: dict[str, float] = {}
+    ledger = ordered(txs)
+    for i in range(len(ledger) - 1, -1, -1):
+        t = ledger[i]
+        if t.kind == "split":
+            factor[t.ticker] = factor.get(t.ticker, 1.0) * t.quantity
+        elif t.kind in TRADES:
+            out[i] = factor.get(t.ticker, 1.0)
+    return out
 
 
 def replay(txs: list[Tx], base: str, fx: FxFn, *, paper: bool = False) -> Ledger:
@@ -130,7 +169,12 @@ def replay(txs: list[Tx], base: str, fx: FxFn, *, paper: bool = False) -> Ledger
             led.net_deposits_base += (t.amount if t.kind == "deposit" else -t.amount) * rate
         elif t.kind == "dividend":
             led.dividends_base += t.amount * rate
-        if t.kind in ("buy", "sell"):
+        elif t.kind == "split":
+            p = led.positions.get(t.ticker)
+            if not p:
+                raise LedgerError(f"No {t.ticker} held on {t.day:%b} {t.day.day}, {t.day.year} for the split to apply to.")
+            p.quantity *= t.quantity
+        if t.kind in TRADES:
             led.fees_base += t.fee * rate
         for c, delta in t.moves().items():
             led.cash[c] += delta
@@ -226,13 +270,15 @@ def history(txs: list[Tx], base: str, closes: dict[str, pd.Series], fx_series: p
 
     invested = pd.Series(0.0, index=days)
     first_price: dict[str, float] = {}
-    shares: dict[str, dict[date, float]] = {}
-    for t in txs:
-        if t.kind in ("buy", "sell"):
-            first_price.setdefault(t.ticker, t.price)
-            shares.setdefault(t.ticker, {})
-            shares[t.ticker][t.day] = shares[t.ticker].get(t.day, 0.0) + (t.quantity if t.kind == "buy" else -t.quantity)
-    for ticker, deltas in shares.items():
+    held: dict[str, dict[date, float]] = {}         # in today's shares: closes are split-adjusted
+    factors = later_splits(txs)
+    for i, t in enumerate(txs):
+        if t.kind in TRADES:
+            first_price.setdefault(t.ticker, t.price / factors[i])
+            qty = (t.quantity if t.kind == "buy" else -t.quantity) * factors[i]
+            held.setdefault(t.ticker, {})
+            held[t.ticker][t.day] = held[t.ticker].get(t.day, 0.0) + qty
+    for ticker, deltas in held.items():
         qty = on_days(deltas)
         close = closes.get(ticker)
         if close is None or close.empty:

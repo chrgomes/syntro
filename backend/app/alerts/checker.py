@@ -57,6 +57,8 @@ def fill(db: Session, md: MarketDataService, order: PaperOrder, price: float) ->
         db.commit()
         return
     order.status, order.fill_price, order.transaction_id, order.closed_at = "filled", price, row.id, now()
+    if order.journal:
+        _journal(db, md, row, order)
     verb = "Bought" if order.side == "buy" else "Sold"
     notify(db, "order", f"{verb} {order.quantity:g} {order.ticker} at {fmt_price(price, order.ticker)} in {p.name}",
            f"{order.type.capitalize()} order at {fmt_price(order.price, order.ticker)} filled.", f"/admin/portfolios/{p.id}")
@@ -145,3 +147,15 @@ def check_new_order(db: Session, md: MarketDataService, order: PaperOrder) -> No
         except MarketDataError:
             return
         check_orders(db, md, [order], {order.ticker: q}, date.today())
+
+
+def _journal(db: Session, md, row, order: PaperOrder) -> None:
+    """Saves the order's journal note on its trade. A stop or target the fill price went past is
+    left out, and the note says so."""
+    note = dict(order.journal)
+    try:
+        portfolio_service.save_note(db, md, row, note)
+    except LedgerError as exc:              # raised before anything changes
+        dropped = f"(Stop and target left out at the fill: {exc})"
+        note.update(stop=None, target=None, reason=f"{note.get('reason') or ''} {dropped}".strip())
+        portfolio_service.save_note(db, md, row, note)

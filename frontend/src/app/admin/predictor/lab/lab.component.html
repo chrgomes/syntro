@@ -5,6 +5,7 @@
   </div>
   <div class="links">
     <a routerLink="../history" class="btn line sm">Forecast history</a>
+    <a routerLink="../backtest" [queryParams]="ticker() ? { ticker: ticker() } : {}" class="btn line sm">Backtest</a>
     <a routerLink=".." class="btn line sm">Back to Predictor</a>
   </div>
 </div>
