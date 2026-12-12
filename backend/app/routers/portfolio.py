@@ -26,6 +26,11 @@ prices), each valued in CAD or USD. Admin sign-in required.
   POST   /api/admin/portfolios/{id}/actions/apply      add chosen ones, all or nothing
   POST   /api/admin/portfolios/{id}/actions/dismiss    hide chosen ones for good
   POST   /api/admin/portfolios/{id}/actions/restore    bring back every dismissed one
+  GET    /api/admin/portfolios/{id}/targets            target weights (stocks and cash) and the drift band
+  PUT    /api/admin/portfolios/{id}/targets            replace them
+  GET    /api/admin/portfolios/{id}/rebalance          trades to get back on target (?mode=cash|full,
+                                                       new_cash=, whole=)
+  GET    /api/admin/portfolios/{id}/income             dividends received by month, and expected next year
 """
 from __future__ import annotations
 
@@ -43,7 +48,7 @@ from ..alerts.rules import describe_order
 from ..db import get_db
 from ..marketdata import MarketDataError, market_data, validate_ticker
 from ..models import PaperOrder, Portfolio, PortfolioTransaction, now
-from ..portfolio import engine, importer, service
+from ..portfolio import engine, importer, planning, service, whatif
 from ..portfolio.engine import FX_TICKER, LedgerError
 from ..security import require_admin
 
@@ -57,12 +62,14 @@ class PortfolioIn(BaseModel):
     note: str = Field(default="", max_length=300)
     starting_cash: float | None = Field(default=None, gt=0, le=1e9)
     taxable: bool = True
+    account_type: str | None = Field(default=None, max_length=10)    # tracked; sets taxable from the type
 
 
 class PortfolioPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     note: str | None = Field(default=None, max_length=300)
     taxable: bool | None = None
+    account_type: str | None = Field(default=None, max_length=10)
     benchmark: str | None = Field(default=None, max_length=15)     # "" for the default by currency
 
 
@@ -133,8 +140,12 @@ def list_portfolios(db: Session = Depends(get_db)):
 def create(body: PortfolioIn, db: Session = Depends(get_db)):
     if body.kind == "paper" and not body.starting_cash:
         raise HTTPException(422, "A paper portfolio needs starting cash.")
-    p = Portfolio(name=body.name.strip(), base_currency=body.base_currency, kind=body.kind, note=body.note.strip(),
-                  taxable=body.taxable)
+    p = Portfolio(name=body.name.strip(), base_currency=body.base_currency, kind=body.kind, note=body.note.strip())
+    kind = "taxable" if body.kind == "paper" else body.account_type or ("taxable" if body.taxable else "registered")
+    try:
+        planning.set_account_type(p, kind)
+    except LedgerError as exc:
+        raise HTTPException(422, str(exc)) from exc
     db.add(p)
     db.flush()
     if body.starting_cash:
@@ -157,8 +168,16 @@ def update(pid: int, body: PortfolioPatch, db: Session = Depends(get_db)):
         p.name = body.name.strip()
     if body.note is not None:
         p.note = body.note.strip()
-    if body.taxable is not None:
-        p.taxable = body.taxable
+    if body.account_type is not None or body.taxable is not None:
+        if p.kind == "paper":
+            raise HTTPException(409, "Paper portfolios have no account type.")
+        kind = body.account_type
+        if kind is None:            # the older taxable switch: keep a registered type already chosen
+            kind = "taxable" if body.taxable else (p.account_type if not p.taxable else "registered")
+        try:
+            planning.set_account_type(p, kind)
+        except LedgerError as exc:
+            raise HTTPException(422, str(exc)) from exc
     if body.benchmark is not None:
         if body.benchmark.strip():
             try:
@@ -502,3 +521,67 @@ def restore_actions(pid: int, db: Session = Depends(get_db)):
     n = service.restore_actions(db, p)
     db.refresh(p)
     return {"restored": n, "actions": service.actions(market_data(db), p)}
+
+
+class TargetIn(BaseModel):
+    ticker: str = Field(min_length=1, max_length=15)
+    weight: float = Field(ge=0, le=1)
+
+
+class TargetsIn(BaseModel):
+    targets: list[TargetIn] = Field(default_factory=list, max_length=planning.MAX_TARGETS)
+    cash: float | None = Field(default=None, ge=0, le=1)       # share of the whole to keep in cash
+    band: float | None = Field(default=None, gt=0, le=0.5)     # drift flagged past this many points
+
+
+@router.get("/{pid}/targets")
+def get_targets(pid: int, db: Session = Depends(get_db)):
+    return planning.targets_out(_get(db, pid))
+
+
+@router.put("/{pid}/targets")
+def put_targets(pid: int, body: TargetsIn, db: Session = Depends(get_db)):
+    p = _get(db, pid)
+    try:
+        planning.save_targets(db, market_data(db), p, [t.model_dump() for t in body.targets], body.cash, body.band)
+    except (LedgerError, MarketDataError) as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc)) from exc
+    db.refresh(p)
+    return planning.targets_out(p)
+
+
+@router.get("/{pid}/rebalance")
+def get_rebalance(pid: int, mode: Literal["cash", "full"] = "cash", new_cash: float = Query(0.0, ge=0, le=1e9),
+                  whole: bool = True, db: Session = Depends(get_db)):
+    try:
+        return planning.rebalance(db, market_data(db), _get(db, pid), mode=mode, new_cash=new_cash, whole=whole)
+    except (LedgerError, MarketDataError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("/{pid}/income")
+def get_income(pid: int, db: Session = Depends(get_db)):
+    try:
+        return planning.portfolio_income(db, market_data(db), _get(db, pid))
+    except LedgerError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+class WhatIfIn(BaseModel):
+    side: Literal["buy", "sell"]
+    ticker: str = Field(min_length=1, max_length=15)
+    quantity: float = Field(gt=0, le=1e9)
+    price: float | None = Field(default=None, gt=0, le=1e7)
+    fee: float = Field(default=0.0, ge=0, le=1e5)
+
+
+@router.post("/{pid}/what-if")
+def what_if(pid: int, body: WhatIfIn, db: Session = Depends(get_db)):
+    """The portfolio before and after a trade you're thinking about, and anything worth a second look. Saves nothing."""
+    p = _get(db, pid)
+    try:
+        ticker = validate_ticker(body.ticker)
+        return whatif.check(db, market_data(db), p, body.side, ticker, body.quantity, body.price, body.fee)
+    except (LedgerError, MarketDataError) as exc:
+        raise HTTPException(422, str(exc)) from exc

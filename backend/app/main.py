@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .db import Base, engine
 from .alerts import scheduler
-from .routers import admin, alerts, contact, journal, market, portfolio, predictor, public, tax
+from .routers import account, admin, alerts, contact, journal, market, overview, portfolio, predictor, public, tax, tools
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -52,12 +52,15 @@ async def security_headers(request: Request, call_next):
 app.include_router(public.router)
 app.include_router(contact.router)
 app.include_router(admin.router)
+app.include_router(account.router)
 app.include_router(predictor.router)
 app.include_router(market.router)
 app.include_router(portfolio.router)
 app.include_router(alerts.router)
 app.include_router(tax.router)
 app.include_router(journal.router)
+app.include_router(overview.router)
+app.include_router(tools.router)
 
 
 @app.get("/api/health", tags=["meta"])

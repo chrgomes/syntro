@@ -22,6 +22,7 @@ import { AlertsApiService } from './alerts/alerts-api.service';
           @if (alertsApi.unread()) { <span class="badge" [attr.aria-label]="alertsApi.unread() + ' unread'">{{ alertsApi.unread() }}</span> }</a>
         <span class="spacer"></span>
         <span class="theme-row"><app-theme-toggle [showText]="true" /></span>
+        <a routerLink="account" routerLinkActive="active">Account</a>
         <a routerLink="/" target="_blank" rel="noopener">View site</a>
         <a href="" (click)="$event.preventDefault(); auth.logout()">Sign out</a>
       </aside>

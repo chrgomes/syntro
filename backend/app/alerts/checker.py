@@ -9,10 +9,11 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import digest
 from ..mailer import send_alert_email
 from ..marketdata import MarketDataError, MarketDataService
 from ..models import Notification, PaperOrder, Portfolio, PriceAlert, now
-from ..portfolio import service as portfolio_service
+from ..portfolio import events as calendar_events, service as portfolio_service
 from ..portfolio.engine import LedgerError, listing_currency
 from . import rules
 
@@ -126,6 +127,12 @@ def run(db: Session, md: MarketDataService) -> dict:
         live, failed = quotes(md, [o.ticker for o in orders] + [a.ticker for a in alerts]) if orders or alerts else ({}, {})
         result = check_orders(db, md, orders, live, today)
         result["fired"] = check_alerts(db, alerts, live, today)
+        try:
+            result["reminders"] = calendar_events.remind(db, md, today)
+        except Exception:  # noqa: BLE001  reminders mustn't stop orders and alerts
+            log.exception("Calendar reminders failed")
+            db.rollback()
+            result["reminders"] = 0
         new = list(db.scalars(select(Notification).where(Notification.id > before, Notification.emailed.is_(False))
                               .order_by(Notification.id)))
         emailed = 0
@@ -134,6 +141,12 @@ def run(db: Session, md: MarketDataService) -> dict:
                 n.emailed = True
             db.commit()
             emailed = len(new)
+        try:
+            result["digest"] = digest.maybe_send(db, md)
+        except Exception:  # noqa: BLE001  the digest mustn't stop orders and alerts
+            log.exception("Weekly digest failed")
+            db.rollback()
+            result["digest"] = False
         result.update(orders=len(orders), alerts=len(alerts), notifications=len(new), emailed=emailed,
                       failed=[{"ticker": t, "error": e} for t, e in failed.items()], at=now().isoformat(timespec="seconds"))
         return result

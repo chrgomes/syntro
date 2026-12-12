@@ -1,0 +1,121 @@
+<app-market-nav />
+
+<div class="head">
+  <div>
+    <h1>Screener</h1>
+    <p class="soft">Every stock and fund the app follows (the market overview's names, your watchlist and your holdings), filtered by
+      returns, risk, technicals and the opportunity score. Figures come from saved daily closes.</p>
+  </div>
+  @if (data(); as d) {
+    <div class="head-actions">
+      @if (d.asOf) { <span class="note">Closes to {{ d.asOf }}</span> }
+      <button class="btn line sm" type="button" (click)="refresh()" [disabled]="refreshing()">{{ refreshing() ? 'Refreshing…' : 'Refresh prices' }}</button>
+    </div>
+  }
+</div>
+
+@if (error()) { <p class="err" role="alert">{{ error() }}</p> }
+@if (message()) { <p class="note" role="status">{{ message() }}</p> }
+@if (loading() && !data()) { <p class="note" role="status">Scoring every stock…</p> }
+
+@if (data(); as d) {
+  <section aria-label="Ready-made and saved screens" class="screens">
+    <div class="chips" role="group" aria-label="Ready-made screens">
+      @for (p of d.presets; track p.key) {
+        <button type="button" [attr.aria-pressed]="active() === p.key" [title]="p.help" (click)="usePreset(p)">{{ p.name }}</button>
+      }
+    </div>
+    @if (d.saved.length) {
+      <div class="chips saved" role="group" aria-label="Saved screens">
+        @for (s of d.saved; track s.id) {
+          <span class="sv"><button type="button" [attr.aria-pressed]="active() === 'saved-' + s.id" (click)="useSaved(s)">{{ s.name }}</button><button
+            type="button" class="x" [attr.aria-label]="'Delete ' + s.name" (click)="remove(s)">×</button></span>
+        }
+      </div>
+    }
+    @for (p of d.presets; track p.key) { @if (active() === p.key) { <p class="note">{{ p.help }}</p> } }
+  </section>
+
+  <form class="filters panel" (ngSubmit)="save()" aria-label="Filters">
+    <div class="fgrid">
+      @for (f of fields; track f.key) {
+        <div><label [for]="'f-' + f.key">{{ f.label }}</label>
+          <input [id]="'f-' + f.key" [name]="f.key" type="number" step="any" [ngModel]="shown(f)" (ngModelChange)="setField(f, $event)" /></div>
+      }
+      <div><label for="f-sector">Sector</label>
+        <select id="f-sector" name="sector" [ngModel]="filters().sector ?? ''" (ngModelChange)="patch({ sector: $event || undefined })">
+          <option value="">Any</option>
+          @for (s of d.sectors; track s.key) { <option [value]="s.key">{{ s.label }}</option> }
+        </select></div>
+      <div><label for="f-region">Listing</label>
+        <select id="f-region" name="region" [ngModel]="filters().region ?? ''" (ngModelChange)="patch({ region: $event || undefined })">
+          <option value="">US and Canada</option><option value="US">US</option><option value="CA">Canada</option>
+        </select></div>
+      <div><label for="f-scope">Show</label>
+        <select id="f-scope" name="scope" [ngModel]="filters().scope ?? ''" (ngModelChange)="patch({ scope: $event || undefined })">
+          <option value="">Everything</option><option value="held">What I hold</option><option value="watched">My watchlist</option>
+          <option value="new">Not held or watched</option>
+        </select></div>
+      <label class="chk tick"><input type="checkbox" name="above200" [ngModel]="!!filters().above200" (ngModelChange)="patch({ above200: $event })" />
+        Above its 200-day average</label>
+    </div>
+    <div class="factions">
+      <span class="note">{{ rows().length }} of {{ d.rows.length }} match{{ activeCount() ? '' : ' (no filters)' }}</span>
+      @if (activeCount()) { <button class="linkish" type="button" (click)="clear()">Clear filters</button> }
+      <span class="savebox">
+        <label for="f-name" class="sr-only">Name for this screen</label>
+        <input id="f-name" name="saveName" maxlength="80" placeholder="Name this screen" [ngModel]="saveName()" (ngModelChange)="saveName.set($event)" />
+        <button class="btn line sm" type="submit" [disabled]="!saveName().trim()">Save</button>
+      </span>
+    </div>
+  </form>
+
+  @if (d.missing.length) {
+    <p class="note">No saved prices yet for {{ d.missing.join(', ') }}: refresh prices to include them.</p>
+  }
+
+  @if (!rows().length) {
+    <p class="empty">Nothing matches. Loosen a filter or pick another screen.</p>
+  } @else {
+    <div class="scroll">
+      <table class="stack">
+        <thead><tr>
+          <th scope="col" [attr.aria-sort]="ariaSort('ticker')"><button type="button" class="sorter" (click)="sortBy('ticker')">Stock</button></th>
+          <th scope="col" class="num" [attr.aria-sort]="ariaSort('score')"><button type="button" class="sorter" (click)="sortBy('score')">Score</button></th>
+          <th scope="col" class="num">Price</th>
+          <th scope="col" class="num" [attr.aria-sort]="ariaSort('r1m')"><button type="button" class="sorter" (click)="sortBy('r1m')">1 month</button></th>
+          <th scope="col" class="num" [attr.aria-sort]="ariaSort('r1y')"><button type="button" class="sorter" (click)="sortBy('r1y')">1 year</button></th>
+          <th scope="col" class="num" [attr.aria-sort]="ariaSort('fromHigh')"><button type="button" class="sorter" (click)="sortBy('fromHigh')">From high</button></th>
+          <th scope="col" class="num" [attr.aria-sort]="ariaSort('rsi')"><button type="button" class="sorter" (click)="sortBy('rsi')">RSI</button></th>
+          <th scope="col" class="num">vs 200-day</th>
+          <th scope="col" class="num" [attr.aria-sort]="ariaSort('vol')"><button type="button" class="sorter" (click)="sortBy('vol')">Volatility</button></th>
+          <th scope="col">Forecast</th>
+          <th scope="col"><span class="sr-only">Actions</span></th>
+        </tr></thead>
+        <tbody>
+          @for (r of rows(); track r.ticker) {
+            <tr>
+              <td data-l="Stock"><span><a class="tk" [routerLink]="['/admin/market/stock', r.ticker]">{{ r.ticker }}</a>
+                @if (r.held.length) { <span class="pill">Held</span> } @else if (r.watched) { <span class="pill">Watching</span> }
+                <span class="soft sub">{{ r.name ?? '' }}{{ r.name && r.sector ? ' · ' : '' }}{{ sectorLabel(r.sector) }}</span></span></td>
+              <td data-l="Score" class="num"><span>@if (r.score !== null) { <span class="score" [class.strong]="r.band === 'strong'" [class.weak]="r.band === 'weak'">{{ r.score.toFixed(0) }}</span> } @else { – }</span></td>
+              <td data-l="Price" class="num"><span>{{ money(r.lastClose, r.currency) }}</span></td>
+              <td data-l="1 month" class="num" [class.up]="(r.r1m ?? 0) > 0" [class.down]="(r.r1m ?? 0) < 0"><span>{{ pct(r.r1m, true) }}</span></td>
+              <td data-l="1 year" class="num" [class.up]="(r.r1y ?? 0) > 0" [class.down]="(r.r1y ?? 0) < 0"><span>{{ pct(r.r1y, true) }}</span></td>
+              <td data-l="From high" class="num"><span>{{ pct(r.fromHigh) }}</span></td>
+              <td data-l="RSI" class="num"><span>{{ r.rsi !== null ? r.rsi.toFixed(0) : '–' }}</span></td>
+              <td data-l="vs 200-day" class="num"><span>{{ pct(r.vs200, true) }}</span></td>
+              <td data-l="Volatility" class="num"><span>{{ pct(r.vol, false, 0) }}</span></td>
+              <td data-l="Forecast"><span>@if (r.forecast; as f) { {{ f.direction === 'up' ? '▲ Up' : '▼ Down' }} <span class="soft">{{ pct(f.confidence, false, 0) }}</span> } @else { <span class="soft">–</span> }</span></td>
+              <td data-l=""><span>@if (!r.watched && !r.held.length) {
+                <button class="btn line sm" type="button" (click)="watch(r)" [disabled]="adding() === r.ticker">{{ adding() === r.ticker ? 'Adding…' : 'Watch' }}</button>
+              }</span></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+  <p class="note">Score: the opportunity score from the watchlist (70+ strong, under 40 weak). RSI: 14-day relative strength
+    (above 70 overbought, below 30 oversold). Volatility: 3 months, a year. A research tool, not investment advice.</p>
+}

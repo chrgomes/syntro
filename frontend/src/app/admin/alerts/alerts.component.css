@@ -1,7 +1,7 @@
 .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
 .head h1 { margin-bottom: 6px; }
 .head p { margin: 0 0 10px; max-width: 62ch; }
-.head-actions { display: flex; gap: 10px; }
+.head-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .checker { margin: 0 0 14px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--soft); display: inline-block; margin-right: 4px; vertical-align: 1px; }
 .dot.on { background: light-dark(#0d7a4a, #3ddc97); }
@@ -34,6 +34,7 @@ code { font-size: 13px; }
 .nlist li.unread .n-kind { box-shadow: inset 3px 0 0 var(--pink); }
 .n-kind { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--panel); text-align: center; }
 .n-kind.k-order { background: color-mix(in srgb, var(--link) 14%, transparent); }
+.n-kind.k-cal { background: color-mix(in srgb, var(--sky) 30%, transparent); }
 .n-main { min-width: 0; display: grid; gap: 2px; font-size: 14px; }
 .n-body { font-size: 13px; }
 .n-time { font-size: 12px; white-space: nowrap; }

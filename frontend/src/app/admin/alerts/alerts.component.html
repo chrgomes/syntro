@@ -5,6 +5,8 @@
       <p class="soft">Price alerts on any stock, and what your paper orders did. Research tool only, not investment advice.</p>
     </div>
     <div class="head-actions">
+      <a class="btn line sm" routerLink="/admin/alerts/digest">Weekly digest</a>
+      <a class="btn line sm" routerLink="/admin/portfolios/calendar">Earnings and dividends</a>
       <button class="btn line sm" type="button" (click)="checkNow()" [disabled]="checking()">{{ checking() ? 'Checking…' : 'Check now' }}</button>
     </div>
   </div>
@@ -56,7 +58,7 @@
         @for (n of notes(); track n.id) {
           <li [class.unread]="!n.read">
             <button type="button" (click)="open(n)">
-              <span class="n-kind" [class.k-order]="n.kind === 'order'">{{ n.kind === 'order' ? 'Order' : 'Alert' }}</span>
+              <span class="n-kind" [class.k-order]="n.kind === 'order'" [class.k-cal]="n.kind === 'calendar'">{{ n.kind === 'order' ? 'Order' : n.kind === 'calendar' ? 'Date' : 'Alert' }}</span>
               <span class="n-main"><span class="n-title">{{ n.title }}</span>@if (n.body) { <span class="soft n-body">{{ n.body }}</span> }</span>
               <span class="soft n-time">{{ n.createdAt + 'Z' | date: 'MMM d, HH:mm' }}</span>
             </button>

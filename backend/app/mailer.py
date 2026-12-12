@@ -66,3 +66,49 @@ def send_alert_email(items: list[dict]) -> bool:
     lines = [f"- {i['title']}" + (f"\n  {i['body']}" if i.get("body") else "") for i in items]
     msg.set_content("From the SYNTRO admin:\n\n" + "\n".join(lines) + "\n\nSee them in the admin area under Alerts.\n")
     return _send(msg)
+
+
+def digest_configured() -> bool:
+    return bool(settings.smtp_host and settings.mail_from)
+
+
+def send_digest(subject: str, text: str, html: str, to: list[str]) -> bool:
+    """The weekly digest, as HTML with a plain-text alternative. False when not sent."""
+    if not to or not digest_configured():
+        return False
+    msg = EmailMessage()
+    msg["Subject"] = subject[:200]
+    msg["From"] = settings.mail_from
+    msg["To"] = ", ".join(to)
+    msg.set_content(text)
+    msg.add_alternative(html, subtype="html")
+    return _send(msg)
+
+
+def send_password_reset(to: str, link: str, minutes: int) -> bool:
+    """The reset link, to the admin's own address. False when not sent."""
+    if not digest_configured():
+        return False
+    msg = EmailMessage()
+    msg["Subject"] = "Reset your SYNTRO admin password"
+    msg["From"] = settings.mail_from
+    msg["To"] = to
+    msg.set_content(
+        "Someone (hopefully you) asked to reset the password for the SYNTRO admin.\n\n"
+        f"Choose a new password here, within {minutes} minutes:\n{link}\n\n"
+        "The link works once. If two-factor sign-in is on, you'll also need a code from your authenticator app "
+        "or a recovery code.\n\nIf you didn't ask for this, ignore this email: your password stays as it is.\n")
+    return _send(msg)
+
+
+def send_security_notice(to: str, what: str) -> bool:
+    """A short note that something about sign-in changed (password, two-factor), so a change nobody made is noticed."""
+    if not digest_configured():
+        return False
+    msg = EmailMessage()
+    msg["Subject"] = f"SYNTRO admin: {what}"
+    msg["From"] = settings.mail_from
+    msg["To"] = to
+    msg.set_content(f"{what}.\n\nIf this wasn't you, reset your password now and check two-factor sign-in under "
+                    "Account in the admin.\n")
+    return _send(msg)

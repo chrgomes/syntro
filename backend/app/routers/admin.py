@@ -11,7 +11,7 @@ from ..db import get_db
 from ..models import PUBLIC_SETTING_KEYS, AdminUser, Article, Category, Inquiry, Leader, SiteSetting, now
 from ..schemas import (ArticleAdminOut, ArticleIn, InquiryOut, InquiryUpdate, LeaderAdminOut, LeaderIn, LoginIn,
                        Page, SettingsIn, TokenOut)
-from ..security import create_token, require_admin, verify_password
+from ..security import create_mfa_token, create_token, require_admin, verify_password
 from ..spam import client_ip, login_limiter
 from ..utils import escape_like, slugify, unique_article_slug
 
@@ -20,13 +20,16 @@ auth = [Depends(require_admin)]
 
 
 # ---------- auth ----------
-@router.post("/login", response_model=TokenOut)
+@router.post("/login", response_model=TokenOut, response_model_exclude_none=True)
 def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
+    """The password step. With two-factor on, returns a short-lived token for POST /api/admin/login/2fa instead."""
     if not login_limiter.allow(client_ip(request)):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try again in 15 minutes.")
     user = db.scalar(select(AdminUser).where(AdminUser.email == body.email.strip().lower()))
     if not user or not user.is_active or not verify_password(body.password, user.password_hash):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect email or password")
+    if user.totp_secret:
+        return TokenOut(token_type=None, mfa_required=True, mfa_token=create_mfa_token(user))
     return TokenOut(access_token=create_token(user), expires_in=settings.token_ttl_minutes * 60)
 
 

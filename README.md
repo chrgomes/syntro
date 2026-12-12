@@ -16,9 +16,9 @@ syntro-app/
 │   │   ├── marketdata/     market data adapter: Yahoo provider, saved daily prices
 │   │   ├── predictor/      admin Predictor: engine, model input, run scoring, Performance Lab, backtest
 │   │   ├── research/       DuckDB analytics, Parquet export, QuantStats risk and reports, scores, indicators
-│   │   ├── portfolio/      portfolio ledger engine (costs, gains, currencies, history), risk, CSV import, dividends and splits, benchmark, journal, tax, service
+│   │   ├── portfolio/      portfolio ledger engine (costs, gains, currencies, history), risk, CSV import, dividends and splits, benchmark, journal, tax, accounts and room, rebalancing, income, overview (planning), service
 │   │   ├── alerts/         price alert and order rules, the checker and its background scheduler
-│   │   └── routers/        public.py, contact.py, admin.py, predictor.py, market.py, portfolio.py, alerts.py, tax.py, journal.py
+│   │   └── routers/        public.py, contact.py, admin.py, predictor.py, market.py, portfolio.py, alerts.py, tax.py, journal.py, overview.py
 │   ├── migrations/     Alembic migrations (0001 = baseline schema, then one file per change)
 │   ├── .env.example    local settings (copy to backend/.env)
 │   └── tests/          API, predictor and migration tests
@@ -100,6 +100,31 @@ npm start                                # site on http://localhost:4200
 
 Sign in at http://localhost:4200/admin. API docs: http://127.0.0.1:8000/api/docs.
 
+### Signing in safely
+
+- **Two-factor sign-in** (Account, in the admin sidebar): scan the QR code with an authenticator app (Google or
+  Microsoft Authenticator, 1Password, Authy…) and enter its code. From then on, sign-in asks for a 6-digit code
+  after the password. Each code works once. You get 10 recovery codes, shown once: save them somewhere other
+  than the phone. Each signs you in once if the phone is lost; make a new set from Account at any time.
+  The app's secret is stored encrypted with `SECRET_KEY`, so changing that key turns two-factor off in effect
+  (use a recovery code or the command below).
+- **Forgot your password?** on the sign-in page emails a link to the admin address (needs SMTP set up). It works
+  once, for 30 minutes (`RESET_TTL_MINUTES`), and points at `SITE_URL`. With two-factor on, the reset also asks
+  for a code, so the email alone isn't enough. The page gives the same answer whether or not the address exists.
+- Changing or resetting the password, or turning two-factor on, ends every other session; **Sign out everywhere
+  else** does it on demand. You get an email when the password or two-factor setting changes.
+- **Locked out?** On the computer that runs the API (from `backend`, with the virtual environment on):
+
+```bash
+python -m app.manage reset-password         # asks for the new password; EMAIL defaults to ADMIN_EMAIL
+```
+
+```bash
+python -m app.manage disable-2fa            # lost phone and recovery codes
+```
+
+Wrong passwords and codes are rate-limited (10 tries per 15 minutes); reset emails to 5 an hour.
+
 ### Changing the database later
 
 Every schema change goes through Alembic, so prediction history is never wiped:
@@ -138,7 +163,12 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 ## What is implemented
 
 **Public pages**, matching the sitemap: `/`, `/about`, `/intelligence`, `/investment-approach`,
-`/risk-governance`, `/insights`, `/insights/:slug`, `/contact`.
+`/risk-governance`, `/insights`, `/insights/:slug`, `/contact`, and the policies `/privacy-policy`, `/terms` and
+`/payment-policy` (linked from the footer on every page, the contact form's consent box and the disclosures).
+
+- **Policies** live in `pages/legal.component.ts` (one component, the document chosen by route data); update
+  `UPDATED` there when the text changes. Contact details come from the admin's site settings. They describe what the
+  site actually does (no tracking cookies, no payments taken) and should be reviewed by a lawyer before launch.
 
 - Every page sets its own title, description, Open Graph tags and canonical URL. Admin pages are `noindex`.
 - Capabilities carry a **Research / Proposed / Implemented** label. Nothing is marked Implemented.
@@ -302,8 +332,8 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   taxable portfolios, as Canada requires for identical shares, with commissions in the cost and as selling
   costs, and US amounts at each day's USD/CAD close. Superficial losses (bought back within 30 days, in any
   account, and still held 30 days after) are denied in proportion and added to the cost of the shares bought
-  back, or lost if they were bought back in a registered account. Mark registered accounts (TFSA, RRSP, ...)
-  on the portfolio's page to leave them out. Shows net gain, the taxable part (50%), dividends split
+  back, or lost if they were bought back in a registered account. Registered accounts (any account type but
+  *Non-registered*) are left out. Shows net gain, the taxable part (50%), dividends split
   Canadian and foreign, the cost base carried forward, and downloads a CSV. Leaves out currency gains on US
   cash, options, return of capital, and mergers or spin-offs not entered as trades. Dividends count as
   recorded: for US dividends that's net of tax withheld, so add the withholding back (and claim it as a
@@ -337,6 +367,35 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   win and loss, average R and total gain in CAD, by setup, by confidence, by plan outcome, and by whether the
   score or forecast favoured the buy. Filter by portfolio, status, setup or stock; download as CSV.
   Logic: `app/portfolio/journal.py` (no database or network).
+- **Account types**: each tracked portfolio is a Non-registered, TFSA, RRSP, FHSA, RRIF, LIRA, RESP or other
+  registered account (chosen when creating it, and changeable on its page). Only non-registered accounts count
+  in the capital gains report, and the type sets the estimated US withholding on dividends (none in an RRSP,
+  RRIF or LIRA, which the tax treaty exempts; 15% otherwise).
+- **Contribution room** (on the overview): for TFSA, RRSP and FHSA accounts, enter the room the CRA shows and
+  the day it applies from; deposits and withdrawals in those accounts since, in CAD at each day's rate, count
+  against it. TFSA room grows by each year's limit on January 1 and gets back the previous year's withdrawals
+  (a year whose limit isn't in the table assumes the latest one, marked as an estimate); FHSA room is $8,000 a
+  year plus up to $8,000 carried forward, within $40,000 for life; RRSP room doesn't grow on its own, so enter
+  each new notice of assessment's limit. Shows room left, what went in and out this year, next January 1's
+  room, and the monthly tax on any excess (RRSP: beyond the $2,000 allowed). A withdrawal and the same deposit
+  into another account of the type within a week count as a transfer. Logic: `app/portfolio/accounts.py`.
+- **Target allocation**: on each portfolio's page, set target weights by stock (and for cash) and a band in
+  points. Shows each holding's weight against its target, flags drift past the band, and plans the trades back:
+  *buy only, from cash* (the cash above its target, plus any new money, shared among the stocks below target)
+  or *buy and sell*. Whole shares by default; says how much to convert when buys are in the other currency.
+  A paper portfolio can place the trades at the live price (sells first). Holdings without a target are left
+  alone. Logic: `app/portfolio/rebalance.py`.
+- **Dividend income**: on each portfolio's page and the overview, dividends received by month (from the
+  ledger) and expected over the next twelve months, by ex-date: each stock's latest regular dividend on its
+  schedule from the market data (monthly, quarterly, twice a year or yearly; specials left out; a stock that
+  stopped paying is dropped), on the shares held now. With the next ex-dates, yearly income per holding,
+  yield on cost and current yield, and the amount after US withholding by account type.
+  Logic: `app/portfolio/income.py`.
+- **Overview** (`/admin/portfolios/overview`): every tracked portfolio (and paper ones, if ticked) added up
+  in CAD or USD: net worth, gain, today's change and expected dividends; net worth against money put in over
+  time (each portfolio converted at each day's rate); value by account type and by portfolio; currency
+  exposure; holdings merged across accounts; contribution room; and dividend income for all accounts.
+  Logic: `app/portfolio/planning.py`.
 
 **Alerts** (`/admin/alerts`, admin sign-in required):
 
@@ -403,6 +462,31 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 - It's a research tool, not investment advice, and it places no trades. `yfinance` is an unofficial Yahoo
   client: keep it updated (`pip install -U yfinance`) and don't rely on it for production trading.
 
+### Calendar, screener, weekly digest and the pre-trade check
+
+- **Earnings and dividends** (`/admin/portfolios/calendar`): the next 30 days to 6 months of earnings reports
+  (with the EPS estimate) and ex-dividend dates for every held and watched stock, by day, with what the dividend
+  comes to on the shares held. Announced dates come from Yahoo; dates marked *expected* follow the stock's usual
+  dividend pattern. Optional reminders, from the day before up to 14 days ahead (watchlist stocks too, if you
+  choose), arrive as notifications under Alerts, once per date, and are emailed with the alerts.
+- **Screener** (`/admin/market/screener`): every stock and fund the app follows (the market overview's names, the
+  watchlist and the holdings), with returns, distance from the 52-week high, volatility, worst fall, RSI, the
+  200-day average, the opportunity score and the latest forecast. Filter by any of these, by sector, listing and
+  held or watched; sort by a column; start from a ready-made screen (strong score, pullback in an uptrend, oversold,
+  momentum leaders, calm) and save your own by name. Watch adds a stock to the watchlist.
+- **Weekly digest** (`/admin/alerts/digest`): one email on the day and hour you choose (the server's clock): the
+  week's change for each portfolio, the biggest movers among the holdings, score changes of 10 points or more,
+  the week's alerts and orders, trades closed in the last 30 days without a lesson and open trades without a stop,
+  the coming week's earnings and ex-dividend dates, contribution room exceeded, and expected dividends. Sent by
+  the background checker, once that day; previewed and sent on demand from the page. Needs SMTP set up; goes to the
+  addresses entered there, else `ALERT_NOTIFY_TO`.
+- **Check this trade first**: under the paper trade form and the tracked buy/sell form, the portfolio before and
+  after the trade (at your price, the latest close, or for paper the live price): value, cash, largest holding,
+  top 5, volatility, beta and 1-day value at risk, weights and sectors; then what's worth a second look: a holding
+  above 20% or a sector above 40%, cash going negative, more volatility, drift from the target allocation, the
+  gain or loss a sale realizes (and the superficial-loss rule in taxable accounts), earnings or an ex-dividend
+  date within 14 days, overbought RSI, a downtrend, a weak score or a forecast calling it down. Nothing is saved.
+
 ## Before going live
 
 - Set `APP_ENV=production` and a strong `SECRET_KEY`; serve over HTTPS.
@@ -424,7 +508,13 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET | `/api/leaders` | Published leadership profiles |
 | GET | `/api/contact/token` | Form timing token |
 | POST | `/api/contact` | Submit an inquiry |
-| POST | `/api/admin/login` | Admin sign-in (JWT) |
+| POST | `/api/admin/login` | Admin sign-in: a session (JWT), or with two-factor on `{mfa_required, mfa_token}` |
+| POST | `/api/admin/login/2fa` | The second step: `{mfa_token, code}` (app code or recovery code) |
+| POST | `/api/admin/password/forgot` | Email a reset link `{email}` (same answer either way) |
+| GET, POST | `/api/admin/password/reset` | Check a reset link `?token=`; set the new password `{token, password, code?}` |
+| GET | `/api/admin/account` | Two-factor on or off, recovery codes left, email set up |
+| POST | `/api/admin/account/password`, `/api/admin/account/sign-out-everywhere` | Change the password; end other sessions (both return a new session) |
+| POST | `/api/admin/account/2fa/setup`, `.../enable`, `.../disable`, `.../recovery-codes` | Two-factor: QR code and secret; turn on (returns recovery codes); turn off; new recovery codes |
 | GET/PATCH/DELETE | `/api/admin/inquiries[/{id}]` | Inquiry management |
 | GET | `/api/admin/inquiries/export.csv` | CSV export |
 | CRUD | `/api/admin/articles`, `/api/admin/leaders` | CMS |
@@ -446,7 +536,7 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET | `/api/admin/market/scores` | Opportunity scores; saves the day's first snapshot per stock |
 | PUT | `/api/admin/market/scores/weights` | Change the factor weights (0–100 each), returns the new scores |
 | GET, POST | `/api/admin/portfolios` | List with headline numbers; create (paper needs `starting_cash`) |
-| GET, PATCH, DELETE | `/api/admin/portfolios/{id}` | Holdings, gains, history and ledger; rename; delete |
+| GET, PATCH, DELETE | `/api/admin/portfolios/{id}` | Holdings, gains, history and ledger; rename, account type, benchmark; delete |
 | POST | `/api/admin/portfolios/{id}/transactions` | Add a ledger entry (checked against the whole ledger) |
 | DELETE | `/api/admin/portfolios/{id}/transactions/{tid}` | Remove an entry (tracked only, and only if later entries still hold) |
 | POST | `/api/admin/portfolios/{id}/trade` | Paper buy or sell at the live price |
@@ -460,6 +550,18 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET | `/api/admin/portfolios/{id}/benchmark?ticker=` | Time-weighted returns against a benchmark (saved with `PATCH /api/admin/portfolios/{id}` `{"benchmark": ...}`) |
 | PUT, DELETE | `/api/admin/portfolios/{id}/transactions/{tid}/journal` | Add or change a buy's or sell's journal note; remove it |
 | GET | `/api/admin/journal?portfolio_id=`, `/api/admin/journal/export.csv` | Trades with notes, results and statistics; as CSV |
+| GET, PUT | `/api/admin/portfolios/{id}/targets` | Target weights (stocks and cash) and the drift band; replace them |
+| GET | `/api/admin/portfolios/{id}/rebalance?mode=cash\|full&new_cash=&whole=` | Drift from the targets and the trades back |
+| GET | `/api/admin/portfolios/{id}/income` | Dividends received by month and expected over the next year |
+| GET | `/api/admin/overview?currency=CAD&include_paper=false` | Every portfolio added up: value, history, accounts, holdings, income, room |
+| GET, PUT, DELETE | `/api/admin/contribution-room[/{tfsa\|rrsp\|fhsa}]` | Contribution room by account type; set the CRA's figure; forget it |
+| POST | `/api/admin/portfolios/{id}/what-if` | The portfolio before and after a trade `{side, ticker, quantity, price?, fee?}`, and checks; saves nothing |
+| GET | `/api/admin/calendar?days=60` | Earnings and ex-dividend dates for held and watched stocks |
+| GET, PUT | `/api/admin/calendar/settings` | Calendar reminder settings |
+| GET | `/api/admin/market/screener` | Every followed stock with returns, risk, technicals, score; presets and saved screens |
+| POST, DELETE | `/api/admin/market/screener/saved[/{id}]` | Save a screen by name (same name replaces it); delete one |
+| GET, PUT | `/api/admin/digest/settings` | Weekly digest: on or off, day, hour, recipients |
+| GET, POST | `/api/admin/digest/preview`, `/api/admin/digest/send` | The digest as HTML; send it now |
 | GET | `/api/admin/tax-report?year=`, `/api/admin/tax-report/export.csv?year=` | Capital gains report for the taxable portfolios; as CSV |
 | GET, POST, PATCH, DELETE | `/api/admin/alerts[/{id}]` | Price alerts |
 | POST, GET | `/api/admin/alerts/check`, `/api/admin/alerts/status` | Check orders and alerts now; the background checker's state |

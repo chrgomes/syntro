@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import (JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint,
+from sqlalchemy import (JSON, BigInteger, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint,
                         event, inspect, true)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -17,6 +17,25 @@ class AdminUser(Base):
     email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    # Two-factor: the authenticator secret (encrypted), one being set up, the last code's time step (no
+    # replay), and recovery code hashes. session_version: bumped to sign out every session.
+    totp_secret: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    totp_pending: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    recovery_codes: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    session_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class PasswordReset(Base):
+    """A password reset link: only the token's hash is kept; single use, short-lived."""
+    __tablename__ = "password_resets"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("admin_users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
@@ -229,14 +248,42 @@ class Portfolio(Base):
     base_currency: Mapped[str] = mapped_column(String(3))           # CAD | USD
     kind: Mapped[str] = mapped_column(String(8), default="tracked")  # tracked | paper
     note: Mapped[str] = mapped_column(String(300), default="")
-    # Tracked: a non-registered account whose sales count for capital gains (False: TFSA, RRSP, ...)
+    # Tracked: the account type (portfolio.accounts.TYPES), and whether its sales count for capital
+    # gains, which follows from the type (only "taxable", a non-registered account, does)
+    account_type: Mapped[str] = mapped_column(String(10), default="taxable", server_default="taxable")
     taxable: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    rebalance_band: Mapped[float] = mapped_column(Float, default=0.05, server_default="0.05")  # drift flagged past this
     benchmark: Mapped[str | None] = mapped_column(String(15), nullable=True)   # none: by base currency
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     transactions: Mapped[list["PortfolioTransaction"]] = relationship(
         back_populates="portfolio", cascade="all, delete-orphan",
         order_by="(PortfolioTransaction.day, PortfolioTransaction.id)")
     dismissed_actions: Mapped[list["DismissedAction"]] = relationship(cascade="all, delete-orphan")
+    targets: Mapped[list["PortfolioTarget"]] = relationship(cascade="all, delete-orphan", order_by="PortfolioTarget.ticker")
+
+
+class PortfolioTarget(Base):
+    """A target weight in a portfolio, of the whole (holdings plus cash): a stock, or "CASH"."""
+    __tablename__ = "portfolio_targets"
+    __table_args__ = (UniqueConstraint("portfolio_id", "ticker", name="uq_portfolio_target"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    portfolio_id: Mapped[int] = mapped_column(ForeignKey("portfolios.id", ondelete="CASCADE"), index=True)
+    ticker: Mapped[str] = mapped_column(String(15))
+    weight: Mapped[float] = mapped_column(Float)
+
+
+class ContributionRoom(Base):
+    """
+    Contribution room for an account type (tfsa, rrsp, fhsa) as the CRA gave it: the amount
+    available from a day, and (FHSA) what was contributed over a lifetime before it. The deposits
+    and withdrawals of that type's tracked portfolios since are counted against it.
+    """
+    __tablename__ = "contribution_room"
+    account_type: Mapped[str] = mapped_column(String(10), primary_key=True)
+    amount: Mapped[float] = mapped_column(Float)
+    as_of: Mapped[date] = mapped_column(Date)
+    lifetime: Mapped[float | None] = mapped_column(Float, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
 
 
 class PortfolioTransaction(Base):
@@ -376,3 +423,20 @@ PUBLIC_SETTING_KEYS = (
     "registration_status",
     "linkedin_url",
 )
+
+
+class Preference(Base):
+    """An admin preference stored as JSON by key: the weekly digest's and the calendar reminders' settings."""
+    __tablename__ = "preferences"
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class SavedScreen(Base):
+    """A stock screen the admin saved: its filters and sort, as the screener page sends them."""
+    __tablename__ = "saved_screens"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), unique=True)
+    filters: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)

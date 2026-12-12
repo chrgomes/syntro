@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, throwError } from 'rxjs';
 
-import { ActionPick, BenchmarkComparison, CorporateActions, Journal, NoteDraft, ImportOptions, ImportPreview, ImportResult, NewEntry, NewOrder, NewPortfolio, OrderResult, PortfolioDetail, TaxReport, PortfolioListItem, PortfolioRisk, PositionSize, TradeResult } from './portfolio.models';
+import { AccountType, ActionPick, BenchmarkComparison, ContributionRoom, Income, Overview, RebalancePlan, RoomType, Targets, CorporateActions, Journal, NoteDraft, ImportOptions, ImportPreview, ImportResult, NewEntry, NewOrder, NewPortfolio, OrderResult, PortfolioDetail, TaxReport, PortfolioListItem, PortfolioRisk, PositionSize, TradeResult, WhatIf } from './portfolio.models';
 
 /** Admin portfolios API. The admin auth interceptor adds the Bearer token. */
 @Injectable({ providedIn: 'root' })
@@ -22,7 +22,7 @@ export class PortfolioApiService {
     return this.wrap(this.http.get<PortfolioDetail>(`${this.base}/${id}`));
   }
 
-  update(id: number, changes: { name?: string; note?: string; taxable?: boolean; benchmark?: string }): Observable<PortfolioDetail> {
+  update(id: number, changes: { name?: string; note?: string; account_type?: AccountType; benchmark?: string }): Observable<PortfolioDetail> {
     return this.wrap(this.http.patch<PortfolioDetail>(`${this.base}/${id}`, changes));
   }
 
@@ -65,6 +65,42 @@ export class PortfolioApiService {
   benchmark(id: number, ticker?: string | null): Observable<BenchmarkComparison> {
     const params = ticker ? new HttpParams().set('ticker', ticker) : undefined;
     return this.wrap(this.http.get<BenchmarkComparison>(`${this.base}/${id}/benchmark`, { params }));
+  }
+
+  targets(id: number): Observable<Targets> {
+    return this.wrap(this.http.get<Targets>(`${this.base}/${id}/targets`));
+  }
+
+  saveTargets(id: number, t: Targets): Observable<Targets> {
+    return this.wrap(this.http.put<Targets>(`${this.base}/${id}/targets`, t));
+  }
+
+  /** Trades back to the targets: "cash" buys only, "full" sells too. */
+  rebalance(id: number, mode: 'cash' | 'full', newCash: number, whole: boolean): Observable<RebalancePlan> {
+    const params = new HttpParams().set('mode', mode).set('new_cash', newCash).set('whole', whole);
+    return this.wrap(this.http.get<RebalancePlan>(`${this.base}/${id}/rebalance`, { params }));
+  }
+
+  income(id: number): Observable<Income> {
+    return this.wrap(this.http.get<Income>(`${this.base}/${id}/income`));
+  }
+
+  /** Every tracked portfolio (and paper ones, if asked) in one currency. */
+  overview(currency: 'CAD' | 'USD', includePaper: boolean): Observable<Overview> {
+    const params = new HttpParams().set('currency', currency).set('include_paper', includePaper);
+    return this.wrap(this.http.get<Overview>('/api/admin/overview', { params }));
+  }
+
+  room(): Observable<ContributionRoom[]> {
+    return this.wrap(this.http.get<ContributionRoom[]>('/api/admin/contribution-room'));
+  }
+
+  saveRoom(type: RoomType, amount: number, asOf: string, lifetime: number | null): Observable<ContributionRoom[]> {
+    return this.wrap(this.http.put<ContributionRoom[]>(`/api/admin/contribution-room/${type}`, { amount, as_of: asOf, lifetime }));
+  }
+
+  deleteRoom(type: RoomType): Observable<ContributionRoom[]> {
+    return this.wrap(this.http.delete<ContributionRoom[]>(`/api/admin/contribution-room/${type}`));
   }
 
   /** Paper portfolios: a limit or stop order, filled in the background once its price is met. */
@@ -135,6 +171,10 @@ export class PortfolioApiService {
     if (q.entry) params = params.set('entry', q.entry);
     if (q.stop) params = params.set('stop', q.stop);
     return this.wrap(this.http.get<PositionSize>(`${this.base}/${id}/size`, { params }));
+  }
+
+  whatIf(id: number, t: { side: 'buy' | 'sell'; ticker: string; quantity: number; price?: number | null; fee?: number | null }): Observable<WhatIf> {
+    return this.wrap(this.http.post<WhatIf>(`${this.base}/${id}/what-if`, t));
   }
 
   private wrap<T>(req: Observable<T>): Observable<T> {

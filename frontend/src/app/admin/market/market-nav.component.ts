@@ -14,6 +14,7 @@ const TICKER_RE = /^[A-Za-z0-9.\-^=]{1,15}$/;
       <div class="tabs">
         <a routerLink="/admin/market" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page">Watchlist</a>
         <a routerLink="/admin/market/overview" routerLinkActive="on" ariaCurrentWhenActive="page">Overview</a>
+        <a routerLink="/admin/market/screener" routerLinkActive="on" ariaCurrentWhenActive="page">Screener</a>
       </div>
       <form class="lookup" role="search" (ngSubmit)="go()">
         <label for="mnav-ticker" class="sr-only">Open a stock by ticker</label>

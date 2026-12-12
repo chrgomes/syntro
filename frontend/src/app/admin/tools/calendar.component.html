@@ -1,0 +1,113 @@
+<a routerLink="/admin/portfolios" class="back">← All portfolios</a>
+
+<div class="head">
+  <div>
+    <h1>Earnings and dividends</h1>
+    <p class="soft">Upcoming earnings reports and ex-dividend dates for everything you hold, and your watchlist. Dates marked
+      <i>expected</i> follow the stock's usual dividend pattern and haven't been announced yet.</p>
+  </div>
+  <div class="head-actions">
+    <label for="cal-days">Look ahead</label>
+    <select id="cal-days" [ngModel]="days()" (ngModelChange)="setDays($event)">
+      <option [ngValue]="30">30 days</option><option [ngValue]="60">60 days</option>
+      <option [ngValue]="90">90 days</option><option [ngValue]="180">6 months</option>
+    </select>
+  </div>
+</div>
+
+@if (error()) { <p class="err" role="alert">{{ error() }}</p> }
+@if (loading() && !data()) { <p class="note" role="status">Looking up dates…</p> }
+
+@if (data(); as d) {
+  <section class="tiles" aria-label="Summary" [class.stale]="loading()">
+    <div class="tile"><span class="t-label">Earnings reports</span><span class="t-value">{{ counts().earnings }}</span>
+      <span class="t-sub">from stocks you hold</span></div>
+    <div class="tile"><span class="t-label">Ex-dividend dates</span><span class="t-value">{{ counts().dividends }}</span>
+      <span class="t-sub">on stocks you hold</span></div>
+    <div class="tile"><span class="t-label">Dividends from them</span><span class="t-value">@for (x of counts().income; track x.currency; let l = $last) { {{ money(x.amount, x.currency, false, 0) }}@if (!l) { <span class="plus">+</span> } } @empty { – }</span>
+      <span class="t-sub">about, before tax, on the shares held now</span></div>
+  </section>
+
+  <div class="filters">
+    <div class="chips" role="group" aria-label="Show">
+      <button type="button" [attr.aria-pressed]="show() === 'all'" (click)="show.set('all')">Everything</button>
+      <button type="button" [attr.aria-pressed]="show() === 'earnings'" (click)="show.set('earnings')">Earnings</button>
+      <button type="button" [attr.aria-pressed]="show() === 'exDividend'" (click)="show.set('exDividend')">Dividends</button>
+    </div>
+    <label class="chk"><input type="checkbox" [ngModel]="heldOnly()" (ngModelChange)="heldOnly.set($event)" /> Only what I hold</label>
+  </div>
+
+  @if (!groups().length) {
+    <p class="empty">Nothing in the next {{ d.days }} days{{ d.tickers.length ? '' : ': add holdings or watchlist stocks first' }}.</p>
+  } @else {
+    <ol class="agenda" aria-label="Upcoming dates">
+      @for (g of groups(); track g.day) {
+        <li class="day">
+          <div class="date"><b>{{ dayLabel(g.day) }}</b><span class="soft">{{ until(g.day) }}</span></div>
+          <ul class="events">
+            @for (e of g.events; track e.ticker + e.kind) {
+              <li class="ev" [class.held]="e.held.length">
+                <span class="kind" [class.earn]="e.kind === 'earnings'" [class.div]="e.kind === 'exDividend'">{{ e.kind === 'earnings' ? 'Earnings' : 'Ex-dividend' }}</span>
+                <span class="what">
+                  <a class="tk" [routerLink]="['/admin/market/stock', e.ticker]">{{ e.ticker }}</a>
+                  @if (e.expected) { <span class="pill">expected</span> }
+                  @if (e.kind === 'earnings') {
+                    <span class="soft">@if (e.epsAverage !== null && e.epsAverage !== undefined) { EPS estimate {{ e.epsAverage.toFixed(2) }}@if (e.epsLow !== null && e.epsLow !== undefined && e.epsHigh !== null && e.epsHigh !== undefined) { ({{ e.epsLow.toFixed(2) }} to {{ e.epsHigh.toFixed(2) }})} } @else { No estimate yet }</span>
+                  } @else {
+                    <span class="soft">@if (e.perShare) { {{ money(e.perShare, e.currency, false, 4) }} a share }@if (e.frequency) { · {{ e.frequency.toLowerCase() }} }@if (e.payDay) { · paid {{ dayLabel(e.payDay) }} }</span>
+                  }
+                  <span class="sub soft">@if (e.held.length) { Held in {{ heldNames(e) }}: {{ quantity(e.quantity) }} shares } @else { Watchlist }</span>
+                </span>
+                @if (e.kind === 'exDividend' && e.amount) { <span class="amt">{{ money(e.amount, e.currency) }}</span> }
+              </li>
+            }
+          </ul>
+        </li>
+      }
+    </ol>
+  }
+  <p class="note">Buy before the ex-dividend date to get the dividend; on that day the price usually drops by about the dividend.
+    Earnings dates are the companies' or analysts' expected dates and can move. Source: {{ d.source }}.</p>
+  @if (d.failed.length) {
+    <p class="note">Couldn't look up {{ d.failed.length === 1 ? '' : d.failed.length + ' tickers: ' }}@for (f of d.failed; track f.ticker; let l = $last) { {{ f.ticker }}@if (!l) {, } }.</p>
+  }
+
+  @if (d.tickers.length) {
+    <section class="block" aria-labelledby="by-h">
+      <h2 id="by-h">By stock</h2>
+      <div class="scroll">
+        <table class="stack">
+          <thead><tr><th scope="col">Stock</th><th scope="col">Next earnings</th><th scope="col">Next ex-dividend</th></tr></thead>
+          <tbody>
+            @for (t of d.tickers; track t.ticker) {
+              <tr>
+                <td data-l="Stock"><span><a class="tk" [routerLink]="['/admin/market/stock', t.ticker]">{{ t.ticker }}</a>
+                  <span class="soft"> · {{ t.held.length ? 'held' : 'watching' }}</span></span></td>
+                <td data-l="Next earnings"><span>{{ t.nextEarnings ? dayLabel(t.nextEarnings) + ' (' + until(t.nextEarnings) + ')' : '–' }}</span></td>
+                <td data-l="Next ex-dividend"><span>{{ t.nextExDividend ? dayLabel(t.nextExDividend) + ' (' + until(t.nextExDividend) + ')' : '–' }}</span></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  <section class="panel" aria-labelledby="rem-h">
+    <h2 id="rem-h">Reminders</h2>
+    <form class="rem" (ngSubmit)="saveSettings()">
+      <div><label for="rem-days">Remind me</label>
+        <select id="rem-days" name="remindDays" [ngModel]="settings().remindDays" (ngModelChange)="patchSettings({ remindDays: +$event })">
+          <option [ngValue]="0">Never</option>
+          <option [ngValue]="1">The day before</option>
+          @for (n of [2, 3, 5, 7, 14]; track n) { <option [ngValue]="n">Up to {{ n }} days before</option> }
+        </select></div>
+      <label class="chk"><input type="checkbox" name="remindWatchlist" [ngModel]="settings().remindWatchlist"
+                                (ngModelChange)="patchSettings({ remindWatchlist: $event })" /> Watchlist stocks too</label>
+      <button class="btn ink sm" type="submit" [disabled]="saving()">{{ saving() ? 'Saving…' : 'Save' }}</button>
+      @if (saved()) { <span class="note" role="status">{{ saved() }}</span> }
+    </form>
+    <p class="note">A reminder is a notification under Alerts (emailed too, if alert email is set up), once for each date,
+      checked while the API runs. The <a routerLink="/admin/alerts/digest">weekly digest</a> also lists the week's dates.</p>
+  </section>
+}

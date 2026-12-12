@@ -1,0 +1,33 @@
+:host { display: block; }
+.back { display: inline-block; margin-bottom: 10px; font-size: 14px; }
+.head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px 20px; flex-wrap: wrap; }
+.head h1 { margin-bottom: 6px; }
+.head p { margin: 0 0 14px; max-width: 72ch; }
+.head-actions { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+.head-actions label { margin: 0; font-size: 14px; }
+.head-actions select { width: auto; min-height: 0; padding: 6px 10px; }
+.chk { display: inline-flex; gap: 6px; align-items: center; font-weight: 400; }
+.chk input { width: auto; min-height: 0; accent-color: var(--link); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 0 0 10px; }
+.tiles.stale { opacity: 0.6; }
+.tile { background: var(--panel); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+.t-label { font-size: 13px; color: var(--soft); }
+.t-value { font-size: 26px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.t-sub { font-size: 13px; color: var(--soft); }
+.block { margin-top: 28px; }
+h2 { font-size: 22px; font-weight: 600; margin: 0 0 10px; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sub { display: block; font-size: 12px; margin-top: 2px; font-weight: 400; }
+.ccy { margin-left: 6px; font-size: 12px; }
+.up { color: var(--positive); }
+.down { color: var(--negative); }
+.split { display: grid; grid-template-columns: minmax(240px, 1fr) 2fr; gap: 20px; align-items: start; }
+.types { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.types li { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-size: 14px; }
+.types .bar { grid-column: 1 / -1; grid-row: 2; height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; }
+.types .bar span { display: block; height: 100%; background: var(--series-1); border-radius: 4px; }
+.weight { display: inline-flex; align-items: center; gap: 8px; }
+.wbar { width: 56px; height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; display: inline-block; }
+.wbar span { display: block; height: 100%; background: var(--series-1); border-radius: 4px; }
+@media (max-width: 800px) { .split { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .num { text-align: left; } .stack td > span { text-align: right; } }

@@ -1,3 +1,4 @@
+import { ViewportScroller } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, Router, RouterOutlet } from '@angular/router';
@@ -27,6 +28,8 @@ export class AppComponent {
   isAdmin = toSignal(this.nav$.pipe(map(e => e.urlAfterRedirects.startsWith('/admin'))), { initialValue: false });
 
   constructor() {
+    // Links to a section (#disclosures, a policy's headings) land below the sticky header, not under it.
+    inject(ViewportScroller).setOffset([0, 88]);
     // Static pages declare their SEO in route data; the article page sets its own after loading.
     this.nav$.subscribe(() => {
       let r = this.route;

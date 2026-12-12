@@ -75,3 +75,5 @@ class RateLimiter:
 
 contact_limiter = RateLimiter(settings.rate_limit_per_hour)
 login_limiter = RateLimiter(10, 900)
+mfa_limiter = RateLimiter(10, 900)          # second-step codes, per IP and per account
+reset_limiter = RateLimiter(5, 3600)        # reset emails asked for, per IP and per address

@@ -29,7 +29,7 @@ export interface NewAlert {
 
 export interface AppNotification {
   id: number;
-  kind: 'alert' | 'order';
+  kind: 'alert' | 'order' | 'calendar';
   title: string;
   body: string;
   link: string;

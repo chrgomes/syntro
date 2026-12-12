@@ -119,9 +119,11 @@ class LoginIn(BaseModel):
 
 
 class TokenOut(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-    expires_in: int
+    access_token: str | None = None
+    token_type: str | None = "bearer"
+    expires_in: int | None = None
+    mfa_required: bool | None = None          # two-factor on: send a code to /api/admin/login/2fa with mfa_token
+    mfa_token: str | None = None
 
 
 class InquiryOut(BaseModel):

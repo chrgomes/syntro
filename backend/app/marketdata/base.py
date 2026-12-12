@@ -58,6 +58,15 @@ class MarketDataProvider(Protocol):
         """
         ...
 
+    def calendar(self, ticker: str) -> dict:
+        """
+        Upcoming events as the provider announces them: {earnings: [dates], epsAverage, epsLow,
+        epsHigh, revenueAverage, exDividend, dividendDate}. Dates are `date`s or None; the
+        dividend dates can be the latest past ones. Empty values for funds and when there are none.
+        Raises MarketDataError when the provider fails.
+        """
+        ...
+
     def profile(self, ticker: str) -> dict:
         """
         What the company or fund is: {ticker, name, type, sector, industry, exchange, country,
@@ -106,3 +115,8 @@ def normalize_index(df: pd.DataFrame) -> pd.DataFrame:
     df.index = idx.normalize()
     df.index.name = "Date"
     return df[~df.index.duplicated(keep="last")].sort_index()
+
+
+def empty_calendar() -> dict:
+    return {"earnings": [], "epsAverage": None, "epsLow": None, "epsHigh": None, "revenueAverage": None,
+            "exDividend": None, "dividendDate": None}
