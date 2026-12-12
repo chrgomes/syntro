@@ -100,6 +100,31 @@ npm start                                # site on http://localhost:4200
 
 Sign in at http://localhost:4200/admin. API docs: http://127.0.0.1:8000/api/docs.
 
+### Signing in safely
+
+- **Two-factor sign-in** (Account, in the admin sidebar): scan the QR code with an authenticator app (Google or
+  Microsoft Authenticator, 1Password, Authy…) and enter its code. From then on, sign-in asks for a 6-digit code
+  after the password. Each code works once. You get 10 recovery codes, shown once: save them somewhere other
+  than the phone. Each signs you in once if the phone is lost; make a new set from Account at any time.
+  The app's secret is stored encrypted with `SECRET_KEY`, so changing that key turns two-factor off in effect
+  (use a recovery code or the command below).
+- **Forgot your password?** on the sign-in page emails a link to the admin address (needs SMTP set up). It works
+  once, for 30 minutes (`RESET_TTL_MINUTES`), and points at `SITE_URL`. With two-factor on, the reset also asks
+  for a code, so the email alone isn't enough. The page gives the same answer whether or not the address exists.
+- Changing or resetting the password, or turning two-factor on, ends every other session; **Sign out everywhere
+  else** does it on demand. You get an email when the password or two-factor setting changes.
+- **Locked out?** On the computer that runs the API (from `backend`, with the virtual environment on):
+
+```bash
+python -m app.manage reset-password         # asks for the new password; EMAIL defaults to ADMIN_EMAIL
+```
+
+```bash
+python -m app.manage disable-2fa            # lost phone and recovery codes
+```
+
+Wrong passwords and codes are rate-limited (10 tries per 15 minutes); reset emails to 5 an hour.
+
 ### Changing the database later
 
 Every schema change goes through Alembic, so prediction history is never wiped:
@@ -478,7 +503,13 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET | `/api/leaders` | Published leadership profiles |
 | GET | `/api/contact/token` | Form timing token |
 | POST | `/api/contact` | Submit an inquiry |
-| POST | `/api/admin/login` | Admin sign-in (JWT) |
+| POST | `/api/admin/login` | Admin sign-in: a session (JWT), or with two-factor on `{mfa_required, mfa_token}` |
+| POST | `/api/admin/login/2fa` | The second step: `{mfa_token, code}` (app code or recovery code) |
+| POST | `/api/admin/password/forgot` | Email a reset link `{email}` (same answer either way) |
+| GET, POST | `/api/admin/password/reset` | Check a reset link `?token=`; set the new password `{token, password, code?}` |
+| GET | `/api/admin/account` | Two-factor on or off, recovery codes left, email set up |
+| POST | `/api/admin/account/password`, `/api/admin/account/sign-out-everywhere` | Change the password; end other sessions (both return a new session) |
+| POST | `/api/admin/account/2fa/setup`, `.../enable`, `.../disable`, `.../recovery-codes` | Two-factor: QR code and secret; turn on (returns recovery codes); turn off; new recovery codes |
 | GET/PATCH/DELETE | `/api/admin/inquiries[/{id}]` | Inquiry management |
 | GET | `/api/admin/inquiries/export.csv` | CSV export |
 | CRUD | `/api/admin/articles`, `/api/admin/leaders` | CMS |

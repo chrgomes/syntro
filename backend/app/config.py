@@ -47,6 +47,9 @@ class Settings:
     admin_email: str = os.getenv("ADMIN_EMAIL", "")
     admin_password: str = os.getenv("ADMIN_PASSWORD", "")
     token_ttl_minutes: int = int(os.getenv("TOKEN_TTL_MINUTES", "480"))
+    # Where the site runs, for links in emails (password reset)
+    site_url: str = os.getenv("SITE_URL", "http://localhost:4200").rstrip("/")
+    reset_ttl_minutes: int = int(os.getenv("RESET_TTL_MINUTES", "30"))
 
     # Contact form protection
     min_form_seconds: int = int(os.getenv("MIN_FORM_SECONDS", "3"))

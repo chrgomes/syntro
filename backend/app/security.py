@@ -35,9 +35,37 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
+MFA_TTL_MINUTES = 5
+
+
 def create_token(user: AdminUser) -> str:
     exp = datetime.now(timezone.utc) + timedelta(minutes=settings.token_ttl_minutes)
-    return jwt.encode({"sub": str(user.id), "exp": exp, "scope": "admin"}, settings.secret_key, algorithm="HS256")
+    return jwt.encode({"sub": str(user.id), "exp": exp, "scope": "admin", "ver": user.session_version or 1},
+                      settings.secret_key, algorithm="HS256")
+
+
+def create_mfa_token(user: AdminUser) -> str:
+    """Proof the password was right, good for one thing only: the second step, within a few minutes."""
+    exp = datetime.now(timezone.utc) + timedelta(minutes=MFA_TTL_MINUTES)
+    return jwt.encode({"sub": str(user.id), "exp": exp, "scope": "mfa", "ver": user.session_version or 1},
+                      settings.secret_key, algorithm="HS256")
+
+
+def user_from_token(db: Session, token: str, scope: str) -> AdminUser | None:
+    """The active user a token of this scope names, if it hasn't been revoked (password change, sign out everywhere)."""
+    try:
+        payload = jwt.decode(token, settings.secret_key, algorithms=["HS256"])
+    except jwt.PyJWTError:
+        return None
+    if payload.get("scope") != scope:
+        return None
+    try:
+        user = db.get(AdminUser, int(payload.get("sub", 0)))
+    except (TypeError, ValueError):
+        return None
+    if not user or not user.is_active or payload.get("ver", 1) != (user.session_version or 1):
+        return None
+    return user
 
 
 def require_admin(
@@ -45,15 +73,7 @@ def require_admin(
     db: Session = Depends(get_db),
 ) -> AdminUser:
     unauthorized = HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated", {"WWW-Authenticate": "Bearer"})
-    if not creds:
-        raise unauthorized
-    try:
-        payload = jwt.decode(creds.credentials, settings.secret_key, algorithms=["HS256"])
-    except jwt.PyJWTError:
-        raise unauthorized
-    if payload.get("scope") != "admin":
-        raise unauthorized
-    user = db.get(AdminUser, int(payload.get("sub", 0)))
-    if not user or not user.is_active:
+    user = user_from_token(db, creds.credentials, "admin") if creds else None
+    if not user:
         raise unauthorized
     return user

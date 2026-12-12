@@ -9,6 +9,8 @@ export const ADMIN_ROUTES: Routes = [
     loadComponent: () => import('./login.component').then(m => m.LoginComponent),
     data: noindex('Sign in'),
   },
+  { path: 'forgot-password', loadComponent: () => import('./password-reset.component').then(m => m.ForgotPasswordComponent), data: noindex('Forgot password') },
+  { path: 'reset-password', loadComponent: () => import('./password-reset.component').then(m => m.ResetPasswordComponent), data: noindex('Reset password') },
   {
     path: '',
     canActivate: [authGuard],
@@ -20,6 +22,7 @@ export const ADMIN_ROUTES: Routes = [
       { path: 'articles/new', loadComponent: () => import('./article-editor.component').then(m => m.ArticleEditorComponent), data: noindex('New article') },
       { path: 'articles/:id', loadComponent: () => import('./article-editor.component').then(m => m.ArticleEditorComponent), data: noindex('Edit article') },
       { path: 'leadership', loadComponent: () => import('./leaders.component').then(m => m.LeadersComponent), data: noindex('Leadership') },
+      { path: 'account', loadComponent: () => import('./account.component').then(m => m.AccountComponent), data: noindex('Account') },
       { path: 'settings', loadComponent: () => import('./settings.component').then(m => m.SettingsComponent), data: noindex('Site settings') },
       { path: 'market', loadComponent: () => import('./market/market.component').then(m => m.MarketComponent), data: noindex('Market') },
       { path: 'market/overview', loadComponent: () => import('./market/overview/overview.component').then(m => m.MarketOverviewComponent), data: noindex('Market overview') },
