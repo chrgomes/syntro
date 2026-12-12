@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../core/auth';
@@ -13,6 +13,9 @@ import { errorMessage } from '../core/format';
       @if (!mfaToken()) {
         <form class="form auth-card" [formGroup]="form" (ngSubmit)="submit()">
           <img src="brand/syntro-mark-black.png" width="56" height="56" alt="SYNTRO Capital"><h1>SYNTRO admin</h1>
+          @if (ended() === 'idle' && !error()) {
+            <p class="note" role="status">You were signed out after a while without activity. Sign in again to carry on.</p>
+          }
           <div><label for="a-email">Email</label><input id="a-email" type="email" formControlName="email" autocomplete="username"></div>
           <div><label for="a-pass">Password</label><input id="a-pass" type="password" formControlName="password" autocomplete="current-password"></div>
           @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
@@ -49,8 +52,10 @@ import { errorMessage } from '../core/format';
     .auth-card p { margin: 0; color: var(--soft); }
   .auth-card p.err { color: var(--err); }
   .auth-card p.ok { color: var(--okfg); }
+    .auth-card p.note { color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 15px; }
     .code { font-size: 22px; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
     .small { font-size: 14px; }
+    .auth-card a { color: var(--link); }
     .links { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -59,6 +64,7 @@ export class LoginComponent {
   private auth = inject(AuthService);
   private router = inject(Router);
   private fb = inject(FormBuilder).nonNullable;
+  readonly ended = input('');                   // ?ended=idle after the session ran out unused
   form = this.fb.group({
     email: ['', [Validators.required, Validators.email]],
     password: ['', Validators.required],

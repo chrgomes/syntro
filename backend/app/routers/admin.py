@@ -2,16 +2,17 @@
 import csv
 import io
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from ..config import settings
+from .. import audit, signin
 from ..db import get_db
-from ..models import PUBLIC_SETTING_KEYS, AdminUser, Article, Category, Inquiry, Leader, SiteSetting, now
+from ..models import PUBLIC_SETTING_KEYS, AdminSession, AdminUser, Article, Category, Inquiry, Leader, SiteSetting, now
 from ..schemas import (ArticleAdminOut, ArticleIn, InquiryOut, InquiryUpdate, LeaderAdminOut, LeaderIn, LoginIn,
                        Page, SettingsIn, TokenOut)
-from ..security import create_mfa_token, create_token, require_admin, verify_password
+from ..security import (check_password, create_mfa_token, current_session_id, device_hash, hash_password, needs_rehash,
+                        require_admin)
 from ..spam import client_ip, login_limiter
 from ..utils import escape_like, slugify, unique_article_slug
 
@@ -21,16 +22,39 @@ auth = [Depends(require_admin)]
 
 # ---------- auth ----------
 @router.post("/login", response_model=TokenOut, response_model_exclude_none=True)
-def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
+def login(body: LoginIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)):
     """The password step. With two-factor on, returns a short-lived token for POST /api/admin/login/2fa instead."""
     if not login_limiter.allow(client_ip(request)):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try again in 15 minutes.")
     user = db.scalar(select(AdminUser).where(AdminUser.email == body.email.strip().lower()))
-    if not user or not user.is_active or not verify_password(body.password, user.password_hash):
+    if user and not user.is_active:
+        user = None
+    if user:
+        signin.refuse_if_locked(db, user, request)
+    if not check_password(user, body.password):             # as slow for an unknown email as for a wrong password
+        if user:
+            signin.wrong_password(db, user, request)
+        else:
+            audit.record(db, "sign_in_failed", request=request, detail="unknown email")
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect email or password")
+    signin.clear_failures(user)
+    if needs_rehash(user.password_hash):                    # stronger hashing, now that we have the password
+        user.password_hash = hash_password(body.password)
+    db.commit()
+    device = device_hash(body.device)
     if user.totp_secret:
-        return TokenOut(token_type=None, mfa_required=True, mfa_token=create_mfa_token(user))
-    return TokenOut(access_token=create_token(user), expires_in=settings.token_ttl_minutes * 60)
+        return TokenOut(token_type=None, mfa_required=True, mfa_token=create_mfa_token(user, device))
+    return TokenOut(**signin.start_session(db, user, request, background, device))
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(request: Request, user: AdminUser = Depends(require_admin), db: Session = Depends(get_db)):
+    """Ends this session on the server (the token stops working, even if a copy was kept)."""
+    s = db.get(AdminSession, current_session_id(request))
+    if s and not s.ended_at:
+        s.ended_at, s.end_reason = now(), "signed_out"
+        audit.record(db, "sign_out", user=user, request=request, commit=False)
+        db.commit()
 
 
 @router.get("/me")

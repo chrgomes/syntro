@@ -38,12 +38,13 @@ import json
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..alerts import checker
+from .. import audit
 from ..alerts.rules import describe_order
 from ..db import get_db
 from ..marketdata import MarketDataError, market_data, validate_ticker
@@ -51,6 +52,8 @@ from ..models import PaperOrder, Portfolio, PortfolioTransaction, now
 from ..portfolio import engine, importer, planning, service, whatif
 from ..portfolio.engine import FX_TICKER, LedgerError
 from ..security import require_admin
+
+IMPORT_BODY = importer.MAX_BYTES + 64 * 1024           # the file and the form around it
 
 router = APIRouter(prefix="/api/admin/portfolios", tags=["admin: portfolios"], dependencies=[Depends(require_admin)])
 
@@ -398,7 +401,7 @@ async def _import_input(p: Portfolio, file: UploadFile, options: str) -> tuple:
     return frame, parse, set(opts.exclude)
 
 
-@router.post("/{pid}/import/preview")
+@router.post("/{pid}/import/preview", max_body_size=IMPORT_BODY)
 async def import_preview(pid: int, file: UploadFile = File(...), options: str = Form("{}"),
                          db: Session = Depends(get_db)):
     """What the file would add: one row per entry, with the columns and actions as read (change them
@@ -408,8 +411,8 @@ async def import_preview(pid: int, file: UploadFile = File(...), options: str = 
     return {**service.import_preview(market_data(db), p, frame, parse), "fileName": file.filename}
 
 
-@router.post("/{pid}/import")
-async def import_commit(pid: int, file: UploadFile = File(...), options: str = Form("{}"),
+@router.post("/{pid}/import", max_body_size=IMPORT_BODY)
+async def import_commit(pid: int, request: Request, file: UploadFile = File(...), options: str = Form("{}"),
                         db: Session = Depends(get_db)):
     """Saves the file's ready rows (not duplicates, skipped, errors or `exclude`d lines) in date order,
     after checking them with the whole ledger. All or nothing."""
@@ -429,6 +432,8 @@ async def import_commit(pid: int, file: UploadFile = File(...), options: str = F
     except (LedgerError, MarketDataError) as exc:
         db.rollback()
         raise HTTPException(422, f"Nothing was imported. {exc}") from exc
+    audit.record(db, "import", user=getattr(request.state, "admin_id", None), request=request,
+                 detail=f"{added} entries into {p.name} from {(file.filename or 'a file')[:100]}")
     db.refresh(p)
     return {**service.detail(db, md, p), "imported": added,
             "left": {"duplicate": preview["counts"]["duplicate"], "skipped": preview["counts"]["skipped"],

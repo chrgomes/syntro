@@ -116,6 +116,7 @@ class ContactAck(BaseModel):
 class LoginIn(BaseModel):
     email: str = Field(max_length=254)
     password: str = Field(max_length=200)
+    device: str | None = Field(default=None, max_length=100)     # the browser's random id: tells a new browser apart
 
 
 class TokenOut(BaseModel):
@@ -124,6 +125,7 @@ class TokenOut(BaseModel):
     expires_in: int | None = None
     mfa_required: bool | None = None          # two-factor on: send a code to /api/admin/login/2fa with mfa_token
     mfa_token: str | None = None
+    idle_timeout: int | None = None           # seconds without use before the session ends (0: never)
 
 
 class InquiryOut(BaseModel):

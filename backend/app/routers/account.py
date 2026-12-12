@@ -13,6 +13,9 @@ two-factor, recovery codes, sign out everywhere), and password reset by email.
   POST /api/admin/account/2fa/enable            {code}: turns it on; returns the recovery codes, shown once
   POST /api/admin/account/2fa/disable           {password, code}
   POST /api/admin/account/2fa/recovery-codes    {password, code}: a fresh set (the old ones stop working)
+  GET  /api/admin/account/sessions              the browsers signed in now
+  DELETE /api/admin/account/sessions/{id}       signs one of them out
+  GET  /api/admin/account/activity              the audit log: sign-ins, failures, changes, deletions
 """
 from __future__ import annotations
 
@@ -21,17 +24,19 @@ import logging
 import secrets
 from datetime import timedelta
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from .. import audit, signin
 from .. import twofactor as tf
 from ..config import settings
 from ..db import get_db
-from ..mailer import digest_configured, send_password_reset, send_security_notice
-from ..models import AdminUser, PasswordReset, now
-from ..security import create_token, hash_password, require_admin, user_from_token, verify_password
+from ..mailer import digest_configured, send_password_reset
+from ..models import AdminSession, AdminUser, AuditEvent, PasswordReset, now
+from ..security import (current_session_id, end_sessions, hash_password, open_sessions, require_admin, token_claims,
+                        user_from_token, verify_password)
 from ..spam import client_ip, mfa_limiter, reset_limiter
 
 log = logging.getLogger(__name__)
@@ -86,10 +91,6 @@ def password_problem(password: str, email: str) -> str | None:
     return None
 
 
-def _session(user: AdminUser) -> dict:
-    return {"access_token": create_token(user), "token_type": "bearer", "expires_in": settings.token_ttl_minutes * 60}
-
-
 def check_code(db: Session, user: AdminUser, code: str) -> str | None:
     """'app' or 'recovery' if the code is good (and spends it), else None. Commits."""
     secret = tf.unseal(user.totp_secret)
@@ -97,6 +98,8 @@ def check_code(db: Session, user: AdminUser, code: str) -> str | None:
         step = tf.verify(secret, code, user.totp_last_step)
         if step is not None:
             user.totp_last_step = step
+            if not tf.is_current(user.totp_secret):        # sealed with an earlier SECRET_KEY: move it to the new one
+                user.totp_secret = tf.seal(secret)
             db.commit()
             return "app"
     if tf.looks_like_recovery(code):
@@ -113,11 +116,17 @@ def _need_password(user: AdminUser, password: str) -> None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "That password isn't right.")
 
 
-def _need_code(db: Session, user: AdminUser, code: str) -> str:
+def _need_code(db: Session, user: AdminUser, code: str, request: Request | None = None) -> str:
     if not mfa_limiter.allow(f"user:{user.id}"):
+        if not audit.recent(db, user.id, "codes_blocked", 15):      # one warning per burst, not one per try
+            audit.record(db, "codes_blocked", user=user, request=request)
+            signin.notify(None, user, "Too many wrong sign-in codes",          # ends in an error: no background tasks
+                          "Several wrong two-factor codes were entered, so codes are refused for 15 minutes. If "
+                          "this happened while signing in, someone may know your password: change it.")
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many codes tried. Try again in 15 minutes.")
     used = check_code(db, user, code)
     if not used:
+        audit.record(db, "code_failed", user=user, request=request)
         raise HTTPException(status.HTTP_403_FORBIDDEN, "That code isn't right (or was already used).")
     return used
 
@@ -126,6 +135,8 @@ def _set_password(db: Session, user: AdminUser, password: str) -> None:
     user.password_hash = hash_password(password)
     user.password_changed_at = now()
     user.session_version = (user.session_version or 1) + 1        # every other session ends
+    end_sessions(db, user, "password_changed")
+    signin.clear_failures(user)
     db.execute(update(PasswordReset).where(PasswordReset.user_id == user.id, PasswordReset.used_at.is_(None))
                .values(used_at=now()))
 
@@ -145,19 +156,23 @@ def account_out(user: AdminUser) -> dict:
     return {"email": user.email, "twoFactor": bool(user.totp_secret), "settingUp": bool(user.totp_pending),
             "recoveryCodesLeft": len(user.recovery_codes or []) if user.totp_secret else 0,
             "passwordChangedAt": user.password_changed_at.isoformat() + "Z" if user.password_changed_at else None,
-            "emailConfigured": digest_configured(), "minPassword": MIN_PASSWORD}
+            "emailConfigured": digest_configured(), "minPassword": MIN_PASSWORD,
+            "idleTimeout": settings.idle_timeout_minutes * 60}
 
 
 # ---------- sign-in, second step ----------
 @router.post("/login/2fa")
-def second_step(body: SecondStepIn, request: Request, db: Session = Depends(get_db)):
+def second_step(body: SecondStepIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)):
     if not mfa_limiter.allow(f"ip:{client_ip(request)}"):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many codes tried. Try again in 15 minutes.")
     user = user_from_token(db, body.mfa_token, "mfa")
     if not user or not user.totp_secret:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This sign-in has expired. Enter your password again.")
-    used = _need_code(db, user, body.code)
-    out = _session(user)
+    used = _need_code(db, user, body.code, request)
+    device = (token_claims(body.mfa_token, "mfa") or {}).get("dev")
+    if used == "recovery":
+        audit.record(db, "recovery_code_used", user=user, request=request, commit=False)
+    out = signin.start_session(db, user, request, background, device, "with a recovery code" if used == "recovery" else "")
     out["recoveryCodesLeft"] = len(user.recovery_codes or [])
     if used == "recovery":
         out["usedRecoveryCode"] = True
@@ -180,6 +195,7 @@ def forgot(body: ForgotIn, request: Request, background: BackgroundTasks, db: Se
         db.add(PasswordReset(user_id=user.id, token_hash=_token_hash(token),
                              expires_at=now() + timedelta(minutes=settings.reset_ttl_minutes)))
         db.commit()
+        audit.record(db, "password_reset_requested", user=user, request=request)
         link = f"{settings.site_url}/admin/reset-password?token={token}"
         background.add_task(send_password_reset, user.email, link, settings.reset_ttl_minutes)   # same timing either way
     return FORGOT_REPLY
@@ -204,15 +220,16 @@ def reset(body: ResetIn, request: Request, background: BackgroundTasks, db: Sess
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "This link has expired or was already used. Ask for a new one.")
     problem = password_problem(body.password, user.email)
     if problem:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, problem)
+        raise HTTPException(422, problem)
     if user.totp_secret:            # the email alone mustn't be enough to get in
         if not body.code:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Enter a code from your authenticator app or a recovery code.")
-        _need_code(db, user, body.code)
+        _need_code(db, user, body.code, request)
     _set_password(db, user, body.password)
     row.used_at = now()
+    audit.record(db, "password_reset", user=user, request=request, commit=False)
     db.commit()
-    background.add_task(send_security_notice, user.email, "Your password was reset")
+    signin.notify(background, user, "Your password was reset")
     return {"message": "Password changed. Sign in with the new one."}
 
 
@@ -223,25 +240,28 @@ def get_account(user: AdminUser = Depends(require_admin)):
 
 
 @router.post("/account/password")
-def change_password(body: PasswordIn, background: BackgroundTasks, user: AdminUser = Depends(require_admin),
-                    db: Session = Depends(get_db)):
+def change_password(body: PasswordIn, request: Request, background: BackgroundTasks,
+                    user: AdminUser = Depends(require_admin), db: Session = Depends(get_db)):
     _need_password(user, body.current)
     problem = password_problem(body.password, user.email)
     if problem:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, problem)
+        raise HTTPException(422, problem)
     if verify_password(body.password, user.password_hash):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "That's the password you have now.")
+        raise HTTPException(422, "That's the password you have now.")
     _set_password(db, user, body.password)
+    audit.record(db, "password_changed", user=user, request=request, commit=False)
     db.commit()
-    background.add_task(send_security_notice, user.email, "Your password was changed")
-    return {**_session(user), "account": account_out(user)}          # this tab stays signed in
+    signin.notify(background, user, "Your password was changed")
+    return {**signin.new_session_for(db, user, request), "account": account_out(user)}    # this tab stays signed in
 
 
 @router.post("/account/sign-out-everywhere")
-def sign_out_everywhere(user: AdminUser = Depends(require_admin), db: Session = Depends(get_db)):
+def sign_out_everywhere(request: Request, user: AdminUser = Depends(require_admin), db: Session = Depends(get_db)):
     user.session_version = (user.session_version or 1) + 1
+    end_sessions(db, user, "ended_elsewhere")
+    audit.record(db, "sign_out_everywhere", user=user, request=request, commit=False)
     db.commit()
-    return _session(user)
+    return signin.new_session_for(db, user, request)
 
 
 @router.post("/account/2fa/setup")
@@ -257,7 +277,7 @@ def setup_2fa(body: PasswordOnly, user: AdminUser = Depends(require_admin), db: 
 
 
 @router.post("/account/2fa/enable")
-def enable_2fa(body: CodeIn, background: BackgroundTasks, user: AdminUser = Depends(require_admin),
+def enable_2fa(body: CodeIn, request: Request, background: BackgroundTasks, user: AdminUser = Depends(require_admin),
                db: Session = Depends(get_db)):
     secret = tf.unseal(user.totp_pending)
     if not secret:
@@ -271,32 +291,75 @@ def enable_2fa(body: CodeIn, background: BackgroundTasks, user: AdminUser = Depe
     user.totp_secret, user.totp_pending, user.totp_last_step = tf.seal(secret), None, step
     user.recovery_codes = [tf.hash_code(c) for c in codes]
     user.session_version = (user.session_version or 1) + 1        # other sessions sign in again, with a code
+    end_sessions(db, user, "two_factor_on")
+    audit.record(db, "two_factor_on", user=user, request=request, commit=False)
     db.commit()
-    background.add_task(send_security_notice, user.email, "Two-factor sign-in was turned on")
-    return {**_session(user), "recoveryCodes": codes, "account": account_out(user)}
+    signin.notify(background, user, "Two-factor sign-in was turned on")
+    return {**signin.new_session_for(db, user, request), "recoveryCodes": codes, "account": account_out(user)}
 
 
 @router.post("/account/2fa/disable")
-def disable_2fa(body: PasswordAndCode, background: BackgroundTasks, user: AdminUser = Depends(require_admin),
-                db: Session = Depends(get_db)):
+def disable_2fa(body: PasswordAndCode, request: Request, background: BackgroundTasks,
+                user: AdminUser = Depends(require_admin), db: Session = Depends(get_db)):
     if not user.totp_secret:
         raise HTTPException(status.HTTP_409_CONFLICT, "Two-factor sign-in is already off.")
     _need_password(user, body.password)
-    _need_code(db, user, body.code)
+    _need_code(db, user, body.code, request)
     user.totp_secret = user.totp_pending = user.totp_last_step = None
     user.recovery_codes = None
+    audit.record(db, "two_factor_off", user=user, request=request, commit=False)
     db.commit()
-    background.add_task(send_security_notice, user.email, "Two-factor sign-in was turned off")
+    signin.notify(background, user, "Two-factor sign-in was turned off")
     return account_out(user)
 
 
 @router.post("/account/2fa/recovery-codes")
-def new_recovery_codes(body: PasswordAndCode, user: AdminUser = Depends(require_admin), db: Session = Depends(get_db)):
+def new_recovery_codes(body: PasswordAndCode, request: Request, user: AdminUser = Depends(require_admin),
+                       db: Session = Depends(get_db)):
     if not user.totp_secret:
         raise HTTPException(status.HTTP_409_CONFLICT, "Turn on two-factor sign-in first.")
     _need_password(user, body.password)
-    _need_code(db, user, body.code)
+    _need_code(db, user, body.code, request)
     codes = tf.new_recovery_codes()
     user.recovery_codes = [tf.hash_code(c) for c in codes]
+    audit.record(db, "recovery_codes_new", user=user, request=request, commit=False)
     db.commit()
     return {"recoveryCodes": codes, "account": account_out(user)}
+
+
+# ---------- sessions and activity ----------
+def _when(dt) -> str | None:
+    return dt.isoformat() + "Z" if dt else None
+
+
+@router.get("/account/sessions")
+def list_sessions(request: Request, user: AdminUser = Depends(require_admin), db: Session = Depends(get_db)):
+    mine = current_session_id(request)
+    return [{"id": s.id, "current": s.id == mine, "userAgent": s.user_agent, "createdAt": _when(s.created_at),
+             "lastSeenAt": _when(s.last_seen_at), "expiresAt": _when(s.expires_at)} for s in open_sessions(db, user)]
+
+
+@router.delete("/account/sessions/{sid}", status_code=status.HTTP_204_NO_CONTENT)
+def end_session(sid: str, request: Request, user: AdminUser = Depends(require_admin), db: Session = Depends(get_db)):
+    s = db.get(AdminSession, sid)
+    if not s or s.user_id != user.id or s.ended_at:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That session has already ended.")
+    s.ended_at, s.end_reason = now(), "ended_elsewhere" if sid != current_session_id(request) else "signed_out"
+    audit.record(db, "session_ended", user=user, request=request, detail=audit.browser_name(s.user_agent), commit=False)
+    db.commit()
+
+
+@router.get("/account/activity")
+def activity(request: Request, before: int | None = Query(None, ge=1), limit: int = Query(50, ge=1, le=200),
+             user: AdminUser = Depends(require_admin), db: Session = Depends(get_db)):
+    """Newest first. Wrong passwords for an unknown email (no account) are included. `place` is a short tag of
+    the IP address's hash: the same tag means the same address, without showing the address."""
+    stmt = select(AuditEvent).where((AuditEvent.user_id == user.id) | AuditEvent.user_id.is_(None))
+    if before:
+        stmt = stmt.where(AuditEvent.id < before)
+    rows = db.scalars(stmt.order_by(AuditEvent.id.desc()).limit(limit + 1)).all()
+    mine = current_session_id(request)
+    items = [{"id": e.id, "at": _when(e.at), "action": e.action, "label": audit.ACTIONS.get(e.action, e.action),
+              "detail": e.detail, "userAgent": e.user_agent, "place": e.ip_hash[:6] or None,
+              "thisSession": bool(e.session_id) and e.session_id == mine} for e in rows[:limit]]
+    return {"items": items, "more": len(rows) > limit}

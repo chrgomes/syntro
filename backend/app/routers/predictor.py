@@ -188,7 +188,7 @@ async def _read(file: UploadFile, label: str) -> bytes:
     return raw
 
 
-@router.post("/upload")
+@router.post("/upload", max_body_size=2 * MAX_UPLOAD_BYTES + 64 * 1024)     # two files and the form around them
 async def upload(
     stock: UploadFile = File(...),
     market: UploadFile | None = File(None),

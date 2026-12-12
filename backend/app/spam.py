@@ -7,11 +7,12 @@ from collections import defaultdict, deque
 
 from fastapi import Request
 
+from . import keys
 from .config import settings
 
 
-def _sign(ts: str) -> str:
-    return hmac.new(settings.secret_key.encode(), f"contact:{ts}".encode(), hashlib.sha256).hexdigest()
+def _sign(ts: str, key: bytes | None = None) -> str:
+    return hmac.new(key or keys.derive(keys.FORM), f"contact:{ts}".encode(), hashlib.sha256).hexdigest()
 
 
 def issue_form_token() -> str:
@@ -26,7 +27,7 @@ def check_form_token(token: str) -> str | None:
         issued = int(ts)
     except ValueError:
         return "invalid"
-    if not hmac.compare_digest(sig, _sign(ts)):
+    if not any(hmac.compare_digest(sig, _sign(ts, k)) for k in keys.all_derived(keys.FORM)):
         return "invalid"
     age = time.time() - issued
     if age < settings.min_form_seconds:
@@ -46,7 +47,7 @@ def client_ip(request: Request) -> str:
 
 def hash_ip(ip: str) -> str:
     # Stored instead of the raw IP address, for abuse review without keeping personal data.
-    return hmac.new(settings.secret_key.encode(), ip.encode(), hashlib.sha256).hexdigest()
+    return hmac.new(keys.derive(keys.IP), ip.encode(), hashlib.sha256).hexdigest()
 
 
 class RateLimiter:
