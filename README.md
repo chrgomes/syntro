@@ -514,6 +514,45 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
   gain or loss a sale realizes (and the superficial-loss rule in taxable accounts), earnings or an ex-dividend
   date within 14 days, overbought RSI, a downtrend, a weak score or a forecast calling it down. Nothing is saved.
 
+## Possible next steps (not started)
+
+Notes for later, not plans. Nothing here is built.
+
+### Adapting it for a hedge fund
+
+What carries over: portfolios with a full ledger and cash in several currencies, risk numbers (volatility,
+value at risk, stress tests, benchmark comparison), target allocation and rebalancing, the trade journal, the
+what-if check, the capital gains report, research pages, the public site with its inquiry form and policies,
+two-factor sign-in, server-side sessions and the audit log.
+
+What a fund would need on top:
+
+- **Several users with roles** (managers, operations, compliance, investors), replacing the single admin login.
+  Everything below depends on this, so it comes first.
+- **Fund accounting**: a unit price (net asset value) for each class of units; subscriptions and redemptions;
+  management and performance fees with a high-water mark; reconciling the books with the broker's and
+  custodian's statements.
+- **An investor portal**: statements, capital account balances and documents for each investor.
+- **Compliance**: in Canada, registration as an investment fund manager, identity and anti-money-laundering
+  checks on investors, and the required financial reporting. Have a lawyer scope this before building any of it.
+- **Licensed market data**: prices now come from Yahoo through an unofficial library, fine for personal use but
+  not for running a fund.
+
+Fund accounting and the investor portal are each a large project.
+
+### A mobile app
+
+The admin pages already fit a phone screen, and the API's sign-in (bearer tokens, server-side sessions) works
+for an app as it is.
+
+| Option | What you get | Effort |
+|---|---|---|
+| Installable web app (PWA) | Installs from the browser to the home screen, opens full-screen, push notifications for price alerts, iPhone and Android | Small: Angular has it built in (`ng add @angular/pwa`); the site isn't set up for it yet |
+| The same app wrapped for the App Store and Google Play (Capacitor) | A store app from the same Angular code, plus Face ID or fingerprint unlock and native notifications | Medium: Apple and Google developer accounts and their app reviews |
+| A separate native app | The most polished feel | Large: a second codebase to build and maintain |
+
+Start with the installable web app; wrapping it for the stores can come later without throwing anything away.
+
 ## Before going live
 
 - Set `APP_ENV=production` and a strong `SECRET_KEY` (32+ random characters; the API refuses to start
