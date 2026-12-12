@@ -19,6 +19,8 @@ import { Currency, PortfolioKind, PortfolioListItem } from './portfolio.models';
         <p class="soft">Real holdings you enter by hand, or paper portfolios that trade at live prices. Valued in Canadian or US dollars.
           Research tool only, not investment advice.</p>
       </div>
+      <a routerLink="journal" class="btn line sm">Trade journal</a>
+      <a routerLink="tax" class="btn line sm">Capital gains report</a>
     </div>
 
     @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
@@ -34,7 +36,7 @@ import { Currency, PortfolioKind, PortfolioListItem } from './portfolio.models';
               <tr>
                 <td data-l="Portfolio"><span><a [routerLink]="[p.id]"><b>{{ p.name }}</b></a><span class="soft ccy">{{ p.baseCurrency }}</span>
                   @if (p.note) { <span class="sub soft">{{ p.note }}</span> }</span></td>
-                <td data-l="Type"><span class="pill" [class.paper]="p.kind === 'paper'">{{ p.kind === 'paper' ? 'Paper' : 'Tracked' }}</span></td>
+                <td data-l="Type"><span class="pill" [class.paper]="p.kind === 'paper'">{{ p.kind === 'paper' ? 'Paper' : 'Tracked' }}</span>@if (p.kind === 'tracked' && !p.taxable) { <span class="soft reg">registered</span> }</td>
                 @if (p.summary; as s) {
                   <td class="num" data-l="Value"><b>{{ money(s.totalValue, p.baseCurrency) }}</b></td>
                   <td class="num" data-l="Gain">
@@ -73,6 +75,10 @@ import { Currency, PortfolioKind, PortfolioListItem } from './portfolio.models';
           <label><input type="radio" name="kind" value="paper" [(ngModel)]="kind" />
             <span><b>Paper</b> <span class="soft">Practice with pretend cash. Trades fill at the live price and can't be edited afterwards.</span></span></label>
         </fieldset>
+        @if (kind === 'tracked') {
+          <label class="taxable"><input type="checkbox" name="taxable" [(ngModel)]="taxable" />
+            <span>Taxable account <span class="soft">(its sales count in the capital gains report; untick for a TFSA, RRSP or other registered account)</span></span></label>
+        }
         @if (kind === 'paper') {
           <div><label for="p-cash">Starting cash ({{ currency }})</label>
             <input id="p-cash" name="cash" type="number" min="1" step="any" required [(ngModel)]="startingCash" class="cash" /></div>
@@ -99,7 +105,9 @@ import { Currency, PortfolioKind, PortfolioListItem } from './portfolio.models';
     .kind { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
     .kind legend { font-weight: 600; font-size: 15px; margin-bottom: 6px; padding: 0; }
     .kind label { display: flex; gap: 10px; align-items: baseline; font-weight: 400; margin: 0; cursor: pointer; }
-    .kind input { width: auto; min-height: 0; accent-color: var(--link); }
+    .kind input, .taxable input { width: auto; min-height: 0; accent-color: var(--link); }
+    .taxable { display: flex; gap: 10px; align-items: baseline; font-weight: 400; margin: 0; cursor: pointer; }
+    .reg { font-size: 13px; margin-left: 6px; }
     .cash { max-width: 220px; }
     .create .btn { justify-self: start; }
     @media (max-width: 600px) { .num { text-align: left; } }
@@ -120,6 +128,7 @@ export class PortfoliosComponent implements OnInit {
   currency: Currency = 'CAD';
   kind: PortfolioKind = 'tracked';
   startingCash = 10000;
+  taxable = true;
 
   ngOnInit(): void {
     this.api.list().subscribe({
@@ -140,6 +149,7 @@ export class PortfoliosComponent implements OnInit {
     this.api.create({
       name: this.name.trim(), base_currency: this.currency, kind: this.kind,
       starting_cash: this.kind === 'paper' ? this.startingCash : null,
+      taxable: this.kind === 'tracked' ? this.taxable : true,
     }).subscribe({
       next: (p) => this.router.navigate(['/admin/portfolios', p.id]),
       error: (e: Error) => {

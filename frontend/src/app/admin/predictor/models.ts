@@ -324,3 +324,73 @@ export interface Batch {
   /** Only on start: false when a batch was already running and this is it. */
   started?: boolean;
 }
+
+// ---------- Backtest ----------
+export type BacktestModel = 'Ridge regression' | 'Gradient boosting';
+
+export interface BacktestRequest {
+  ticker: string;
+  /** 'auto' (S&P 500 or TSX by listing), a ticker, or 'none'. */
+  market: string;
+  model: BacktestModel;
+  years: number;
+  threshold_pct: number;
+  short: boolean;
+  cost_bps: number;
+  cash_rate_pct: number;
+  refit: 5 | 21 | 63;
+}
+
+export interface BacktestStats {
+  totalReturn: number;
+  cagr: number | null;
+  volatility: number;
+  sharpe: number | null;
+  maxDrawdown: number;
+}
+
+export interface BacktestStrategyStats extends BacktestStats {
+  exposure: number;
+  longShare: number;
+  shortShare: number;
+  trades: number;
+  dayWinRate: number | null;
+  costs: number;
+}
+
+export interface BacktestResult {
+  ticker: string;
+  market: string | null;
+  sources: string[];
+  rules: { model: BacktestModel; years: number; threshold: number; short: boolean; costBps: number; cashRate: number; refit: number };
+  start: string;
+  end: string;
+  days: number;
+  trainRows: number;
+  features: number;
+  /** Share of days the forecast's sign matched the next day's move. */
+  direction: number;
+  strategy: BacktestStrategyStats;
+  hold: BacktestStats;
+  luck: { shuffles: number; pValue: number; median: number; actual: number; betterThanLuck: boolean };
+  verdict: { tone: 'good' | 'warn' | 'bad'; text: string };
+  yearly: { year: number; days: number; strategy: number; hold: number }[];
+  curve: { date: string; strategy: number; hold: number }[];
+  /** The stock's saved live forecasts as one-day trades; null when there are none with a real close. */
+  saved: {
+    forecasts: number; taken: number; strategy: number; hold: number;
+    averageTaken: number | null; averageSkipped: number | null; first: string; last: string;
+  } | null;
+}
+
+export interface BacktestJob {
+  id: string;
+  ticker: string;
+  running: boolean;
+  stage: string;
+  done: number;
+  total: number;
+  error: string;
+  seconds: number;
+  result: BacktestResult | null;
+}

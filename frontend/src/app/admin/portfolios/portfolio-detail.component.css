@@ -59,3 +59,19 @@
 .orders .pill.bad { background: color-mix(in srgb, var(--err) 16%, transparent); border-color: transparent; color: var(--ink); }
 .trade > .side { flex: none; }
 @media (max-width: 600px) { .orders td > span { text-align: right; } }
+.tax-line { margin-top: 2px; }
+.hint { align-self: end; margin: 0 0 10px; font-size: 13px; }
+.jbox { flex: 1 1 100%; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.jbox summary { cursor: pointer; font-size: 14px; font-weight: 500; color: var(--link); }
+.jbox[open] summary { margin-bottom: 10px; }
+.entry .jbox { justify-self: stretch; }
+.jcell { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tag { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--link) 14%, transparent); }
+tr.editor > td { background: var(--panel); }
+.editor-box { padding: 6px 2px; }
+.ehead { font-size: 13px; margin: 0 0 8px; }
+.snap { font-size: 13px; margin: 8px 0 0; }
+.ebtns { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+@media (max-width: 600px) { tr.editor > td { display: block; } tr.editor > td::before { display: none; } }
+.ledger-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.ledger-head a { font-size: 14px; }

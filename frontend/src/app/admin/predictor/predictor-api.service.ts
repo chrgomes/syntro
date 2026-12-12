@@ -4,6 +4,8 @@ import { Observable, catchError, throwError } from 'rxjs';
 
 import {
   ArchiveFilter,
+  BacktestJob,
+  BacktestRequest,
   Batch,
   CheckResult,
   HistoryPeriod,
@@ -70,6 +72,16 @@ export class PredictorApiService {
 
   modelVersions(): Observable<ModelVersion[]> {
     return this.wrap(this.http.get<ModelVersion[]>(`${this.base}/model-versions`));
+  }
+
+  /** Starts a backtest in the background; poll backtest() for progress. */
+  startBacktest(req: BacktestRequest): Observable<BacktestJob> {
+    return this.wrap(this.http.post<BacktestJob>(`${this.base}/backtest`, req));
+  }
+
+  /** The running or last backtest (null before the first). */
+  backtest(): Observable<BacktestJob | null> {
+    return this.wrap(this.http.get<BacktestJob | null>(`${this.base}/backtest`));
   }
 
   lab(f: LabFilters = {}): Observable<LabReport> {

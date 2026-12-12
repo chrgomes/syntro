@@ -1,0 +1,220 @@
+<a routerLink="/admin/portfolios" class="back">← Portfolios</a>
+<div class="head">
+  <div>
+    <h1>Trade journal</h1>
+    <p class="soft">Each trade runs from a buy into a stock until it's all sold. Add notes from a portfolio's ledger, or when you trade:
+      the setup, why, your stop and target, and afterwards what you learned. Then see what actually works for you.</p>
+  </div>
+  <div class="head-actions">
+    <div><label for="j-p">Portfolio</label>
+      <select id="j-p" [ngModel]="portfolioId()" (ngModelChange)="setPortfolio($event)">
+        <option [ngValue]="null">All portfolios</option>
+        @for (p of data()?.portfolios ?? []; track p.id) { <option [ngValue]="p.id">{{ p.name }}{{ p.kind === 'paper' ? ' (paper)' : '' }}</option> }
+      </select></div>
+    <button class="btn line sm" type="button" (click)="download()" [disabled]="downloading() || !data()?.trades?.length">
+      {{ downloading() ? 'Preparing…' : 'Download CSV' }}</button>
+  </div>
+</div>
+
+@if (error()) { <p class="err" role="alert">{{ error() }}</p> }
+@for (e of data()?.errors ?? []; track e.portfolio) { <p class="err">{{ e.portfolio }}: {{ e.error }}</p> }
+@if (loading() && !data()) { <p class="note" role="status">Loading…</p> }
+
+@if (data(); as d) {
+  @if (!d.trades.length) {
+    <p class="note">No trades yet. Buy something in a <a routerLink="/admin/portfolios">portfolio</a>, and add a journal note when you do.</p>
+  } @else {
+    @let g = o()!;
+    <section class="tiles" aria-label="Closed trades">
+      <div class="tile">
+        <span class="t-label">Closed trades</span>
+        <span class="t-value">{{ g.trades }}</span>
+        <span class="t-sub">{{ d.stats.open }} still open@if (g.avgDays !== null) { · held {{ round(g.avgDays) }} days on average }</span>
+      </div>
+      <div class="tile">
+        <span class="t-label">Win rate</span>
+        <span class="t-value">{{ g.winRate === null ? '–' : pct(g.winRate, false, 0) }}</span>
+        <span class="t-sub">{{ g.wins }} of {{ g.trades }} made money</span>
+      </div>
+      <div class="tile">
+        <span class="t-label">Average win</span>
+        <span class="t-value up">{{ pct(g.avgWinPct, true) }}</span>
+        <span class="t-sub">average loss <span class="down">{{ pct(g.avgLossPct, true) }}</span>, on what each trade cost</span>
+      </div>
+      <div class="tile">
+        <span class="t-label">Average R</span>
+        <span class="t-value" [class.up]="(g.avgR ?? 0) > 0" [class.down]="(g.avgR ?? 0) < 0">{{ r(g.avgR) }}</span>
+        <span class="t-sub">{{ g.withR ? 'over ' + g.withR + ' trade' + (g.withR === 1 ? '' : 's') + ' with a stop' : 'add stops to measure in R' }}</span>
+      </div>
+      <div class="tile">
+        <span class="t-label">Total gain (CAD)</span>
+        <span class="t-value" [class.up]="g.gainCad > 0" [class.down]="g.gainCad < 0">{{ cad(g.gainCad) }}</span>
+        <span class="t-sub">closed trades, at today's rate</span>
+      </div>
+    </section>
+
+    @if (g.trades) {
+      <div class="grid2">
+        <section class="block" aria-labelledby="setup-h">
+          <h2 id="setup-h">By setup</h2>
+          <div class="scroll">
+            <table class="stack">
+              <thead><tr><th>Setup</th><th class="num">Win rate</th><th class="num">Avg win / loss</th><th class="num">Avg R</th><th class="num">Gain (CAD)</th></tr></thead>
+              <tbody>
+                @for (s of d.stats.bySetup; track s.setup) {
+                  <tr>
+                    <td data-l="Setup">@if (s.setup) { <span class="tag">{{ s.setup }}</span> } @else { <span class="soft">No setup</span> }</td>
+                    <td class="num" data-l="Win rate">{{ rate(s) }}</td>
+                    <td class="num" data-l="Avg win / loss"><span><span class="up">{{ pct(s.avgWinPct, true) }}</span> / <span class="down">{{ pct(s.avgLossPct, true) }}</span></span></td>
+                    <td class="num" data-l="Avg R">{{ r(s.avgR) }}</td>
+                    <td class="num" data-l="Gain (CAD)"><span [class.up]="s.gainCad > 0" [class.down]="s.gainCad < 0">{{ cad(s.gainCad) }}</span></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section class="block" aria-labelledby="conf-h">
+          <h2 id="conf-h">By confidence</h2>
+          <div class="scroll">
+            <table class="stack">
+              <thead><tr><th>Confidence</th><th class="num">Win rate</th><th class="num">Avg return</th><th class="num">Avg R</th></tr></thead>
+              <tbody>
+                @for (c of d.stats.byConfidence; track c.confidence) {
+                  <tr>
+                    <td data-l="Confidence">{{ c.confidence ? confLabel[c.confidence] : 'Not noted' }}</td>
+                    <td class="num" data-l="Win rate">{{ rate(c) }}</td>
+                    <td class="num" data-l="Avg return"><span [class.up]="(c.avgReturnPct ?? 0) > 0" [class.down]="(c.avgReturnPct ?? 0) < 0">{{ pct(c.avgReturnPct, true) }}</span></td>
+                    <td class="num" data-l="Avg R">{{ r(c.avgR) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section class="block" aria-labelledby="plan-h">
+          <h2 id="plan-h">Against the plan</h2>
+          <div class="scroll">
+            <table class="stack">
+              <thead><tr><th>Outcome</th><th class="num">Trades</th><th class="num">Avg R</th><th class="num">Gain (CAD)</th></tr></thead>
+              <tbody>
+                @for (pl of d.stats.plan; track pl.plan) {
+                  <tr>
+                    <td data-l="Outcome"><span class="plan p-{{ pl.plan }}">{{ pl.label }}</span></td>
+                    <td class="num" data-l="Trades">{{ pl.trades }}</td>
+                    <td class="num" data-l="Avg R">{{ r(pl.avgR) }}</td>
+                    <td class="num" data-l="Gain (CAD)"><span><span [class.up]="pl.gainCad > 0" [class.down]="pl.gainCad < 0">{{ cad(pl.gainCad) }}</span>
+                      @if (pl.extraLossCad > 0.005) { <span class="sub down">{{ money(pl.extraLossCad, 'CAD') }} more than planned</span> }</span></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section class="block" aria-labelledby="tools-h">
+          <h2 id="tools-h">When the tools agreed</h2>
+          <div class="scroll">
+            <table class="stack">
+              <thead><tr><th>At the buy</th><th class="num">Win rate</th><th class="num">Avg return</th><th class="num">Avg R</th></tr></thead>
+              <tbody>
+                @for (a of d.stats.agreement; track a.key) {
+                  <tr>
+                    <td data-l="At the buy">{{ agreeLabel[a.key] }}</td>
+                    <td class="num" data-l="Win rate">{{ rate(a) }}</td>
+                    <td class="num" data-l="Avg return"><span [class.up]="(a.avgReturnPct ?? 0) > 0" [class.down]="(a.avgReturnPct ?? 0) < 0">{{ pct(a.avgReturnPct, true) }}</span></td>
+                    <td class="num" data-l="Avg R">{{ r(a.avgR) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <p class="note">In favour: opportunity score 70 or more, or a forecast of up, with neither against (a score under 40 or a forecast of down).</p>
+        </section>
+      </div>
+    }
+
+    <section class="block" aria-labelledby="trades-h">
+      <h2 id="trades-h">Trades</h2>
+      <div class="filters">
+        <div class="seg" role="group" aria-label="Show">
+          @for (s of statuses; track s.key) {
+            <button type="button" [class.on]="status() === s.key" [attr.aria-pressed]="status() === s.key" (click)="status.set(s.key)">{{ s.label }}</button>
+          }
+        </div>
+        <select aria-label="Setup" [ngModel]="setup()" (ngModelChange)="setup.set($event)">
+          <option [ngValue]="null">Every setup</option>
+          @for (s of d.setups; track s) { <option [ngValue]="s">{{ s }}</option> }
+          <option [ngValue]="''">No setup</option>
+        </select>
+        <input type="search" aria-label="Find a stock" placeholder="Find a stock" [ngModel]="search()" (ngModelChange)="search.set($event)" />
+        <span class="soft">{{ trades().length }} trade{{ trades().length === 1 ? '' : 's' }}</span>
+      </div>
+      <div class="scroll">
+        <table class="stack trades">
+          <thead><tr><th>Opened</th><th>Stock</th><th>Setup</th><th class="num">Held</th><th class="num">Return</th><th class="num">R</th><th>Plan</th><th><span class="sr-only">Details</span></th></tr></thead>
+          <tbody>
+            @for (t of trades(); track key(t)) {
+              @let open = expanded().has(key(t));
+              <tr [class.isopen]="t.open">
+                <td data-l="Opened" class="nowrap">{{ t.opened }}</td>
+                <td data-l="Stock"><span><b>{{ t.ticker }}</b><span class="sub soft">{{ t.portfolio }}</span></span></td>
+                <td data-l="Setup">@if (t.setup) { <span class="tag">{{ t.setup }}</span> } @else { <span class="soft">–</span> }</td>
+                <td class="num" data-l="Held"><span>{{ t.days }} d<span class="sub soft">{{ t.open ? 'open' : 'to ' + t.closed }}</span></span></td>
+                <td class="num" data-l="Return"><span><span [class.up]="(t.gain ?? 0) > 0" [class.down]="(t.gain ?? 0) < 0">{{ pct(t.returnPct, true) }}</span>
+                  <span class="sub soft">{{ money(t.gain, t.baseCurrency, true) }}{{ t.open ? ' so far' : '' }}</span></span></td>
+                <td class="num" data-l="R">{{ r(t.r) }}</td>
+                <td data-l="Plan"><span class="plan p-{{ t.plan }}">{{ t.planLabel }}</span></td>
+                <td class="num" data-l="Details"><button class="linkish" type="button" (click)="toggle(t)" [attr.aria-expanded]="open"
+                  [attr.aria-label]="(open ? 'Hide' : 'Show') + ' details of ' + t.ticker + ' from ' + t.opened">{{ open ? 'Hide' : 'Details' }}</button></td>
+              </tr>
+              @if (open) {
+                <tr class="detail">
+                  <td colspan="8">
+                    <div class="dbox">
+                      <p class="facts">
+                        {{ t.buys }} buy{{ t.buys === 1 ? '' : 's' }}, {{ t.sells }} sell{{ t.sells === 1 ? '' : 's' }} ·
+                        cost {{ money(t.cost, t.baseCurrency) }}
+                        @if (t.risk !== null) { · risked {{ money(t.risk, t.baseCurrency) }} }
+                        @if (t.open) { · {{ quantity(t.sharesHeld) }} shares held }
+                        @if (t.confidence) { · confidence {{ t.confidence }}/5 }
+                        @if (planDetail(t); as pd) { · {{ pd }} }
+                      </p>
+                      @if (t.snapshot; as sn) { <p class="soft snap">At the first buy ({{ sn.day }}): {{ snapshotText(sn, t.currency) }}</p> }
+                      <ol class="entries">
+                        @for (e of t.entries; track e.id) {
+                          <li>
+                            <span class="nowrap"><b>{{ e.day }}</b> {{ e.kind === 'split' ? 'Split ' + e.quantity + '-for-1' : (e.kind === 'buy' ? 'Bought ' : 'Sold ') + quantity(e.quantity) + ' at ' + money(e.price, t.currency) }}</span>
+                            @if (e.note; as n) {
+                              @if (n.reason) { <span class="q">“{{ n.reason }}”</span> }
+                              @if (n.lesson) { <span class="lesson"><b>Learned:</b> {{ n.lesson }}</span> }
+                            }
+                          </li>
+                        }
+                      </ol>
+                      <a [routerLink]="['/admin/portfolios', t.portfolioId]">Open {{ t.portfolio }} to edit notes</a>
+                    </div>
+                  </td>
+                </tr>
+              }
+            } @empty {
+              <tr><td colspan="8" class="soft">No trades match.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <details class="method">
+      <summary>How this is worked out</summary>
+      <ul>
+        <li>A trade starts with a buy of a stock the portfolio doesn't hold and ends when it's all sold; buys and sells in between belong to it.
+          Gains are at average cost, in the portfolio's currency; totals are in Canadian dollars at today's rate.</li>
+        <li>R is the gain divided by the risk planned at entry: (price − stop) × shares for each buy with a stop. +2R made twice what was risked.</li>
+        <li>Against the plan uses the stop and target of the latest buy note that has them, against daily closes while the trade was open.
+          Kept to the stop: sold within 3 trading days of a close at or below it. Held past the stop: still held later; "more than planned" is the loss beyond the planned risk.</li>
+        <li>The snapshot (score, forecast, RSI, trend) is taken from saved data for the buy's day when its note is first saved.</li>
+        <li>Open trades are valued at the latest saved close and left out of the statistics.</li>
+      </ul>
+    </details>
+  }
+}

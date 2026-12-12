@@ -30,4 +30,14 @@ export function quantity(value: number): string {
 
 export const KIND_LABEL: Record<string, string> = {
   buy: 'Buy', sell: 'Sell', deposit: 'Deposit', withdraw: 'Withdrawal', dividend: 'Dividend', exchange: 'Exchange',
+  split: 'Split',
 };
+
+/** A split ratio in words: 4 -> "4-for-1", 0.1 -> "1-for-10", 1.5 -> "3-for-2". */
+export function splitLabel(ratio: number): string {
+  for (let d = 1; d <= 1000; d++) {
+    const n = Math.round(ratio * d);
+    if (n > 0 && Math.abs(n / d - ratio) < 1e-6) return `${n}-for-${d}`;
+  }
+  return `${ratio}-for-1`;
+}
