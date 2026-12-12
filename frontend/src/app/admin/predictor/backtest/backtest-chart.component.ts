@@ -9,6 +9,13 @@ const START = 10_000;
 
 export interface CurvePoint { date: string; strategy: number; hold: number }
 
+/** Names for the two lines: in the legend and tooltip, and short ones at the line ends. */
+export interface CurveNames { strategy: string; hold: string; strategyShort: string; holdShort: string }
+
+const BACKTEST_NAMES: CurveNames = {
+  strategy: 'Following the forecasts', hold: 'Holding the stock', strategyShort: 'forecasts', holdShort: 'holding',
+};
+
 /**
  * What $10,000 grew to following the forecasts, against holding the stock, on one axis. Both lines are
  * named in the legend and at their ends; hover or arrow keys show each point.
@@ -18,8 +25,8 @@ export interface CurvePoint { date: string; strategy: number; hold: number }
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ul class="legend">
-      <li><span class="sw strat"></span>Following the forecasts</li>
-      <li><span class="sw hold"></span>Holding the stock</li>
+      <li><span class="sw strat"></span>{{ names().strategy }}</li>
+      <li><span class="sw hold"></span>{{ names().hold }}</li>
     </ul>
     @if (points().length > 1) {
       @let g = geo();
@@ -36,9 +43,9 @@ export interface CurvePoint { date: string; strategy: number; hold: number }
           <circle class="end hold" [attr.cx]="g.x(points().length - 1)" [attr.cy]="g.y(g.last.hold * start)" r="4" />
           <circle class="end strat" [attr.cx]="g.x(points().length - 1)" [attr.cy]="g.y(g.last.strategy * start)" r="4" />
           <text class="end-label" [attr.x]="width() - g.right + 10" [attr.y]="g.ruleY" dominant-baseline="middle">
-            <tspan font-weight="600">{{ short(g.last.strategy * start) }}</tspan>@if (!g.narrow) { <tspan class="soft"> forecasts</tspan> }</text>
+            <tspan font-weight="600">{{ short(g.last.strategy * start) }}</tspan>@if (!g.narrow) { <tspan class="soft"> {{ names().strategyShort }}</tspan> }</text>
           <text class="end-label" [attr.x]="width() - g.right + 10" [attr.y]="g.holdY" dominant-baseline="middle">
-            <tspan font-weight="600">{{ short(g.last.hold * start) }}</tspan>@if (!g.narrow) { <tspan class="soft"> holding</tspan> }</text>
+            <tspan font-weight="600">{{ short(g.last.hold * start) }}</tspan>@if (!g.narrow) { <tspan class="soft"> {{ names().holdShort }}</tspan> }</text>
           @for (t of g.xTicks; track t.i) {
             <text class="tick" [attr.x]="g.x(t.i)" [attr.y]="height - 8" [attr.text-anchor]="t.anchor">{{ t.label }}</text>
           }
@@ -55,8 +62,8 @@ export interface CurvePoint { date: string; strategy: number; hold: number }
           <div class="tip" [class.narrow]="width() < 560" [class.flip]="width() >= 560 && g.x(active()!) > width() * 0.6"
                [style.left.px]="width() < 560 ? null : g.x(active()!)" role="status">
             <b>{{ day(p.date) }}</b>
-            <span><i class="dot strat"></i>Forecasts <b>{{ dollars(p.strategy * start) }}</b></span>
-            <span><i class="dot hold"></i>Holding <b>{{ dollars(p.hold * start) }}</b></span>
+            <span><i class="dot strat"></i>{{ names().strategy }} <b>{{ dollars(p.strategy * start) }}</b></span>
+            <span><i class="dot hold"></i>{{ names().hold }} <b>{{ dollars(p.hold * start) }}</b></span>
           </div>
         }
       </div>
@@ -99,6 +106,7 @@ export interface CurvePoint { date: string; strategy: number; hold: number }
 })
 export class BacktestChartComponent {
   readonly points = input.required<CurvePoint[]>();
+  readonly names = input<CurveNames>(BACKTEST_NAMES);
 
   protected readonly m = M;
   protected readonly height = HEIGHT;
@@ -146,8 +154,9 @@ export class BacktestChartComponent {
     const pts = this.points();
     if (pts.length < 2) return '';
     const b = pts[pts.length - 1];
-    return `$10,000 from ${this.day(pts[0].date)} to ${this.day(b.date)}: ${this.dollars(b.strategy * START)} following the ` +
-      `forecasts, ${this.dollars(b.hold * START)} holding the stock.`;
+    const n = this.names();
+    return `$10,000 from ${this.day(pts[0].date)} to ${this.day(b.date)}: ${this.dollars(b.strategy * START)} ${n.strategy.toLowerCase()}, ` +
+      `${this.dollars(b.hold * START)} ${n.hold.toLowerCase()}.`;
   });
 
   private readonly host = inject(ElementRef<HTMLElement>);

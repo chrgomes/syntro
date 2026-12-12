@@ -18,6 +18,9 @@ prices), each valued in CAD or USD. Admin sign-in required.
   GET    /api/admin/portfolios/{id}/size?ticker=...    position size for a buy, from a stop and a risk budget
   POST   /api/admin/portfolios/{id}/import/preview     read a broker CSV into entries, without saving (tracked)
   POST   /api/admin/portfolios/{id}/import             save the CSV's entries, all or nothing (tracked)
+  PUT    /api/admin/portfolios/{id}/transactions/{tid}/journal   add or change a buy's or sell's journal note
+  DELETE /api/admin/portfolios/{id}/transactions/{tid}/journal   remove it
+  GET    /api/admin/portfolios/{id}/benchmark?ticker=  returns against a benchmark (the saved one by default)
   GET    /api/admin/portfolios/{id}/actions            dividends and splits found in the market data
                                                        that the ledger doesn't have yet
   POST   /api/admin/portfolios/{id}/actions/apply      add chosen ones, all or nothing
@@ -60,6 +63,17 @@ class PortfolioPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     note: str | None = Field(default=None, max_length=300)
     taxable: bool | None = None
+    benchmark: str | None = Field(default=None, max_length=15)     # "" for the default by currency
+
+
+class NoteIn(BaseModel):
+    """A trade journal note. Stop and target: per share, in the listing's currency (buys only)."""
+    setup: str = Field(default="", max_length=40)
+    reason: str = Field(default="", max_length=2000)
+    stop: float | None = Field(default=None, gt=0, le=1e7)
+    target: float | None = Field(default=None, gt=0, le=1e7)
+    confidence: int | None = Field(default=None, ge=1, le=5)
+    lesson: str = Field(default="", max_length=2000)
 
 
 class TransactionIn(BaseModel):
@@ -72,12 +86,14 @@ class TransactionIn(BaseModel):
     fee: float = Field(default=0.0, ge=0, le=1e6)
     currency: Literal["CAD", "USD"] | None = None
     note: str = Field(default="", max_length=300)
+    journal: NoteIn | None = None
 
 
 class TradeIn(BaseModel):
     side: Literal["buy", "sell"]
     ticker: str = Field(min_length=1, max_length=15)
     quantity: float = Field(gt=0, le=1e9)
+    journal: NoteIn | None = None
 
 
 class OrderIn(BaseModel):
@@ -88,6 +104,7 @@ class OrderIn(BaseModel):
     price: float = Field(gt=0, le=1e7)
     expires_on: date | None = None          # last day it may fill; none: until cancelled
     note: str = Field(default="", max_length=300)
+    journal: NoteIn | None = None           # saved on the trade when it fills
 
 
 MAX_OPEN_ORDERS = 50
@@ -142,6 +159,17 @@ def update(pid: int, body: PortfolioPatch, db: Session = Depends(get_db)):
         p.note = body.note.strip()
     if body.taxable is not None:
         p.taxable = body.taxable
+    if body.benchmark is not None:
+        if body.benchmark.strip():
+            try:
+                ticker = validate_ticker(body.benchmark)
+            except MarketDataError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            if "." in ticker and not ticker.endswith(engine.CAD_SUFFIXES):
+                raise HTTPException(422, "Only US and Canadian listings are supported as benchmarks.")
+            p.benchmark = ticker
+        else:
+            p.benchmark = None
     db.commit()
     return service.detail(db, market_data(db), p)
 
@@ -159,13 +187,19 @@ def add_transaction(pid: int, body: TransactionIn, db: Session = Depends(get_db)
         raise HTTPException(409, "Paper portfolios trade at the live price: use Trade.")
     if p.kind == "paper" and body.kind == "split":
         raise HTTPException(409, "Add a paper portfolio's splits from the suggestions, which also adjust its open orders.")
+    md = market_data(db)
     try:
-        service.add(db, market_data(db), p, body.model_dump())
+        note = body.journal.model_dump() if body.journal and body.kind in ("buy", "sell") else None
+        if note:
+            service.check_note(body.kind, body.price or 0.0, note)
+        row = service.add(db, md, p, body.model_dump(exclude={"journal"}))
+        if note:
+            service.save_note(db, md, row, note)
     except (LedgerError, MarketDataError) as exc:
         db.rollback()
         raise HTTPException(422, str(exc)) from exc
     db.refresh(p)
-    return service.detail(db, market_data(db), p)
+    return service.detail(db, md, p)
 
 
 @router.delete("/{pid}/transactions/{tid}")
@@ -201,8 +235,13 @@ def trade(pid: int, body: TradeIn, db: Session = Depends(get_db)):
     except MarketDataError as exc:
         raise HTTPException(422, str(exc)) from exc
     try:
+        note = body.journal.model_dump() if body.journal else None
+        if note:
+            service.check_note(body.side, q["price"], note)
         row, conv = service.paper_trade(db, md, p, body.side, ticker, body.quantity, q["price"],
                                         f"Paper {body.side} at the live price, {_time(q['asOf'])}")
+        if note:
+            service.save_note(db, md, row, note)
     except (LedgerError, MarketDataError) as exc:
         raise HTTPException(422, str(exc)) from exc
     converted = service._tx_out(conv) if conv else None
@@ -282,9 +321,15 @@ def place_order(pid: int, body: OrderIn, db: Session = Depends(get_db)):
         if body.quantity > held - pending + 1e-9:
             raise HTTPException(422, f"You hold {held:g} {ticker}" + (f", with {pending:g} already in open sell orders" if pending else "")
                                 + f": not enough to sell {body.quantity:g}.")
+    journal = body.journal.model_dump() if body.journal else None
+    if journal:
+        try:
+            service.check_note(body.side, body.price, journal)
+        except LedgerError as exc:
+            raise HTTPException(422, str(exc)) from exc
     order = PaperOrder(portfolio_id=p.id, side=body.side, type=body.type, ticker=ticker, quantity=body.quantity,
                        price=body.price, expires_on=body.expires_on, note=body.note.strip(), last_price=q["price"],
-                       checked_at=now())
+                       checked_at=now(), journal=journal)
     db.add(order)
     db.commit()
     checker.check_new_order(db, md, order)
@@ -370,6 +415,43 @@ async def import_commit(pid: int, file: UploadFile = File(...), options: str = F
             "left": {"duplicate": preview["counts"]["duplicate"], "skipped": preview["counts"]["skipped"],
                      "error": preview["counts"]["error"], "excluded": len(preview["rows"]) - preview["counts"]["duplicate"]
                      - preview["counts"]["skipped"] - preview["counts"]["error"] - added}}
+
+
+@router.put("/{pid}/transactions/{tid}/journal")
+def save_journal(pid: int, tid: int, body: NoteIn, db: Session = Depends(get_db)):
+    p = _get(db, pid)
+    row = db.get(PortfolioTransaction, tid)
+    if not row or row.portfolio_id != p.id:
+        raise HTTPException(404, "Entry not found")
+    md = market_data(db)
+    try:
+        service.save_note(db, md, row, body.model_dump())
+    except LedgerError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc)) from exc
+    db.refresh(p)
+    return service.detail(db, md, p)
+
+
+@router.delete("/{pid}/transactions/{tid}/journal")
+def delete_journal(pid: int, tid: int, db: Session = Depends(get_db)):
+    p = _get(db, pid)
+    row = db.get(PortfolioTransaction, tid)
+    if not row or row.portfolio_id != p.id:
+        raise HTTPException(404, "Entry not found")
+    if row.journal:
+        db.delete(row.journal)
+        db.commit()
+    db.refresh(p)
+    return service.detail(db, market_data(db), p)
+
+
+@router.get("/{pid}/benchmark")
+def benchmark(pid: int, ticker: str | None = Query(default=None, max_length=15), db: Session = Depends(get_db)):
+    try:
+        return service.benchmark(market_data(db), _get(db, pid), ticker)
+    except (LedgerError, MarketDataError) as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 # ---------- dividends and splits ----------

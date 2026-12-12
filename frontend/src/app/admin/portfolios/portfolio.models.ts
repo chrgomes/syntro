@@ -63,6 +63,8 @@ export interface LedgerEntry {
   note: string;
   /** Effect on cash, by currency. */
   cash: Partial<Record<Currency, number>>;
+  /** Trade journal note (buys and sells). */
+  journal: TradeNote | null;
 }
 
 export interface PortfolioDetail {
@@ -72,6 +74,8 @@ export interface PortfolioDetail {
   kind: PortfolioKind;
   note: string;
   taxable: boolean;
+  /** Benchmark ticker: the one chosen, or the default for the base currency. */
+  benchmark: string;
   createdAt: string;
   error: string | null;
   pricesAsOf: string | null;
@@ -119,6 +123,8 @@ export interface NewOrder {
   price: number;
   expires_on: string | null;
   note?: string;
+  /** Saved on the trade when the order fills. */
+  journal?: NoteDraft | null;
 }
 
 export interface OrderResult extends PortfolioDetail {
@@ -149,6 +155,7 @@ export interface NewEntry {
   fee?: number;
   currency?: Currency | null;
   note?: string;
+  journal?: NoteDraft | null;
 }
 
 // ---------- risk ----------
@@ -366,4 +373,131 @@ export interface ActionPick {
   /** Date recorded; the ex-date when left out. */
   day?: string;
   withholding?: number;
+}
+
+// ---------- trade journal ----------
+/** What the tools said about the stock on a buy's day. */
+export interface TradeSnapshot {
+  day: string;
+  close: number | null;
+  rsi: number | null;
+  /** Against the 50- and 200-day averages: above both, below both, or mixed. */
+  trend: 'up' | 'down' | 'mixed' | null;
+  score: number | null;
+  scoreDay?: string;
+  forecast: { direction: 'up' | 'down' | 'flat'; confidence: number; price: number; lastClose: number; day: string; verdict: string } | null;
+}
+
+/** Journal fields as entered. Stop and target: per share in the listing's currency (buys only). */
+export interface NoteDraft {
+  setup: string;
+  reason: string;
+  stop: number | null;
+  target: number | null;
+  confidence: number | null;
+  lesson: string;
+}
+
+export interface TradeNote extends NoteDraft {
+  snapshot: TradeSnapshot | null;
+  updatedAt: string;
+}
+
+export type PlanOutcome = 'kept_stop' | 'broke_stop' | 'hit_target' | 'closed_early' | 'open' | 'no_plan';
+
+/** A trade: from a buy into a stock not held until all of it is sold again. Money in the base currency. */
+export interface JournalTrade {
+  ticker: string;
+  currency: Currency;
+  portfolioId: number;
+  portfolio: string;
+  baseCurrency: Currency;
+  opened: string;
+  closed: string | null;
+  open: boolean;
+  days: number;
+  entryPrice: number;
+  shares: number;
+  sharesHeld: number;
+  buys: number;
+  sells: number;
+  cost: number;
+  realized: number;
+  unrealized: number | null;
+  gain: number | null;
+  gainCad: number;
+  returnPct: number | null;
+  risk: number | null;
+  r: number | null;
+  setup: string;
+  confidence: number | null;
+  snapshot: TradeSnapshot | null;
+  /** The score and/or forecast favoured the buy (true), went against it (false), or weren't there. */
+  agreed: boolean | null;
+  plan: PlanOutcome;
+  planLabel: string;
+  stop: number | null;
+  target: number | null;
+  stopDay: string | null;
+  targetDay: string | null;
+  extraLoss: number | null;
+  lesson: string;
+  entries: { id: number; kind: 'buy' | 'sell' | 'split'; day: string; quantity: number; price: number | null; note: TradeNote | null }[];
+}
+
+export interface JournalGroup {
+  trades: number;
+  wins: number;
+  winRate: number | null;
+  avgWinPct: number | null;
+  avgLossPct: number | null;
+  avgReturnPct: number | null;
+  avgR: number | null;
+  withR: number;
+  gainCad: number;
+  avgDays: number | null;
+}
+
+export interface Journal {
+  trades: JournalTrade[];
+  stats: {
+    overall: JournalGroup;
+    open: number;
+    bySetup: (JournalGroup & { setup: string })[];
+    byConfidence: (JournalGroup & { confidence: number | null })[];
+    plan: (JournalGroup & { plan: PlanOutcome; label: string; extraLossCad: number })[];
+    agreement: (JournalGroup & { key: 'agreed' | 'against' | 'none' })[];
+  };
+  setups: string[];
+  portfolios: { id: number; name: string; kind: PortfolioKind }[];
+  errors: { portfolio: string; error: string }[];
+}
+
+// ---------- benchmark ----------
+export interface BenchmarkPeriod {
+  key: string;
+  label: string;
+  portfolio: number;
+  benchmark: number;
+  difference: number;
+  portfolioYearly?: number | null;
+  benchmarkYearly?: number | null;
+}
+
+export interface BenchmarkComparison {
+  ticker: string;
+  name: string;
+  periods: BenchmarkPeriod[];
+  stats: { volatility: number; benchmarkVolatility: number; drawdown: number; benchmarkDrawdown: number;
+           beta: number | null; correlation: number | null; days: number } | null;
+  /** Growth of 1 (time-weighted): strategy = the portfolio, hold = the benchmark. */
+  curve: { date: string; strategy: number; hold: number }[];
+  /** Every deposit and withdrawal in the benchmark instead, in the base currency. */
+  sameMoney: { portfolio: number; benchmark: number; moneyIn: number; difference: number } | null;
+  start: string | null;
+  end: string | null;
+  choices: { ticker: string; name: string }[];
+  saved?: string | null;
+  baseCurrency?: Currency;
+  error?: string;
 }

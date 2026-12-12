@@ -231,6 +231,7 @@ class Portfolio(Base):
     note: Mapped[str] = mapped_column(String(300), default="")
     # Tracked: a non-registered account whose sales count for capital gains (False: TFSA, RRSP, ...)
     taxable: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    benchmark: Mapped[str | None] = mapped_column(String(15), nullable=True)   # none: by base currency
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     transactions: Mapped[list["PortfolioTransaction"]] = relationship(
         back_populates="portfolio", cascade="all, delete-orphan",
@@ -258,6 +259,31 @@ class PortfolioTransaction(Base):
     note: Mapped[str] = mapped_column(String(300), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     portfolio: Mapped[Portfolio] = relationship(back_populates="transactions")
+    journal: Mapped["TradeNote | None"] = relationship(back_populates="transaction", cascade="all, delete-orphan",
+                                                        uselist=False, lazy="selectin")
+
+
+class TradeNote(Base):
+    """
+    The trade journal's note on one buy or sell: why it was made, the plan (stop and target, per
+    share in the listing's currency, in the shares of the time), confidence 1-5, and afterwards what
+    was learned. `snapshot` holds what the tools said on the trade's day: the opportunity score, the
+    latest forecast, RSI and trend.
+    """
+    __tablename__ = "trade_notes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    transaction_id: Mapped[int] = mapped_column(
+        ForeignKey("portfolio_transactions.id", ondelete="CASCADE"), unique=True)
+    setup: Mapped[str] = mapped_column(String(40), default="")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    stop: Mapped[float | None] = mapped_column(Float, nullable=True)
+    target: Mapped[float | None] = mapped_column(Float, nullable=True)
+    confidence: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    lesson: Mapped[str] = mapped_column(Text, default="")
+    snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+    transaction: Mapped[PortfolioTransaction] = relationship(back_populates="journal")
 
 
 class DismissedAction(Base):
@@ -296,6 +322,7 @@ class PaperOrder(Base):
     message: Mapped[str] = mapped_column(String(300), default="")   # why it was rejected
     last_price: Mapped[float | None] = mapped_column(Float, nullable=True)
     checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    journal: Mapped[dict | None] = mapped_column(JSON, nullable=True)   # trade note to save when it fills
 
 
 class PriceAlert(Base):

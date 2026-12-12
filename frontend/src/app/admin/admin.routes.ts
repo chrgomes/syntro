@@ -26,6 +26,7 @@ export const ADMIN_ROUTES: Routes = [
       { path: 'market/stock/:ticker', loadComponent: () => import('./market/stock/stock.component').then(m => m.StockComponent), data: noindex('Stock') },
       { path: 'portfolios', loadComponent: () => import('./portfolios/portfolios.component').then(m => m.PortfoliosComponent), data: noindex('Portfolios') },
       { path: 'portfolios/tax', loadComponent: () => import('./portfolios/tax-report.component').then(m => m.TaxReportComponent), data: noindex('Capital gains report') },
+      { path: 'portfolios/journal', loadComponent: () => import('./portfolios/journal/journal.component').then(m => m.JournalComponent), data: noindex('Trade journal') },
       { path: 'portfolios/:id', loadComponent: () => import('./portfolios/portfolio-detail.component').then(m => m.PortfolioDetailComponent), data: noindex('Portfolio') },
       { path: 'predictor', loadComponent: () => import('./predictor/predictor.component').then(m => m.PredictorComponent), data: noindex('Predictor') },
       { path: 'predictor/lab', loadComponent: () => import('./predictor/lab/lab.component').then(m => m.PredictorLabComponent), data: noindex('Performance Lab') },

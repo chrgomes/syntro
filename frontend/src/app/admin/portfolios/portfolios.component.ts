@@ -19,6 +19,7 @@ import { Currency, PortfolioKind, PortfolioListItem } from './portfolio.models';
         <p class="soft">Real holdings you enter by hand, or paper portfolios that trade at live prices. Valued in Canadian or US dollars.
           Research tool only, not investment advice.</p>
       </div>
+      <a routerLink="journal" class="btn line sm">Trade journal</a>
       <a routerLink="tax" class="btn line sm">Capital gains report</a>
     </div>
 

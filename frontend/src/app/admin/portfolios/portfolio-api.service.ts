@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, throwError } from 'rxjs';
 
-import { ActionPick, CorporateActions, ImportOptions, ImportPreview, ImportResult, NewEntry, NewOrder, NewPortfolio, OrderResult, PortfolioDetail, TaxReport, PortfolioListItem, PortfolioRisk, PositionSize, TradeResult } from './portfolio.models';
+import { ActionPick, BenchmarkComparison, CorporateActions, Journal, NoteDraft, ImportOptions, ImportPreview, ImportResult, NewEntry, NewOrder, NewPortfolio, OrderResult, PortfolioDetail, TaxReport, PortfolioListItem, PortfolioRisk, PositionSize, TradeResult } from './portfolio.models';
 
 /** Admin portfolios API. The admin auth interceptor adds the Bearer token. */
 @Injectable({ providedIn: 'root' })
@@ -22,7 +22,7 @@ export class PortfolioApiService {
     return this.wrap(this.http.get<PortfolioDetail>(`${this.base}/${id}`));
   }
 
-  update(id: number, changes: { name?: string; note?: string; taxable?: boolean }): Observable<PortfolioDetail> {
+  update(id: number, changes: { name?: string; note?: string; taxable?: boolean; benchmark?: string }): Observable<PortfolioDetail> {
     return this.wrap(this.http.patch<PortfolioDetail>(`${this.base}/${id}`, changes));
   }
 
@@ -39,8 +39,32 @@ export class PortfolioApiService {
   }
 
   /** Paper portfolios: buy or sell at the live price. */
-  trade(id: number, side: 'buy' | 'sell', ticker: string, quantity: number): Observable<TradeResult> {
-    return this.wrap(this.http.post<TradeResult>(`${this.base}/${id}/trade`, { side, ticker, quantity }));
+  trade(id: number, side: 'buy' | 'sell', ticker: string, quantity: number, journal?: NoteDraft | null): Observable<TradeResult> {
+    return this.wrap(this.http.post<TradeResult>(`${this.base}/${id}/trade`, { side, ticker, quantity, journal: journal ?? null }));
+  }
+
+  /** Adds or changes a buy's or sell's journal note. */
+  saveNote(id: number, entryId: number, note: NoteDraft): Observable<PortfolioDetail> {
+    return this.wrap(this.http.put<PortfolioDetail>(`${this.base}/${id}/transactions/${entryId}/journal`, note));
+  }
+
+  deleteNote(id: number, entryId: number): Observable<PortfolioDetail> {
+    return this.wrap(this.http.delete<PortfolioDetail>(`${this.base}/${id}/transactions/${entryId}/journal`));
+  }
+
+  journal(portfolioId?: number | null): Observable<Journal> {
+    const params = portfolioId ? new HttpParams().set('portfolio_id', portfolioId) : undefined;
+    return this.wrap(this.http.get<Journal>('/api/admin/journal', { params }));
+  }
+
+  journalCsv(portfolioId?: number | null): Observable<Blob> {
+    const params = portfolioId ? new HttpParams().set('portfolio_id', portfolioId) : undefined;
+    return this.wrap(this.http.get('/api/admin/journal/export.csv', { params, responseType: 'blob' }));
+  }
+
+  benchmark(id: number, ticker?: string | null): Observable<BenchmarkComparison> {
+    const params = ticker ? new HttpParams().set('ticker', ticker) : undefined;
+    return this.wrap(this.http.get<BenchmarkComparison>(`${this.base}/${id}/benchmark`, { params }));
   }
 
   /** Paper portfolios: a limit or stop order, filled in the background once its price is met. */

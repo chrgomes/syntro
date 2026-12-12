@@ -37,7 +37,7 @@ class FakeProvider:
         return ticker
 
     def _walk(self, ticker: str, days: int) -> pd.DataFrame:
-        end = self.end or (pd.Timestamp.today().normalize() - pd.offsets.BDay(0))
+        end = self.end or pd.offsets.BDay().rollback(pd.Timestamp.today().normalize())   # last weekday, not next
         idx = pd.bdate_range(end=end, periods=days, name="Date")
         rng = np.random.default_rng(zlib.crc32(ticker.encode()))
         start = 20 + (zlib.crc32(ticker.encode()) % 300)
