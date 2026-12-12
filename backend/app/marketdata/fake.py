@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
-from .base import ACTION_COLUMNS, MarketDataError, empty_actions, normalize_index, validate_ticker
+from .base import ACTION_COLUMNS, MarketDataError, empty_actions, empty_calendar, normalize_index, validate_ticker
 
 PERIOD_DAYS = {"1mo": 21, "3mo": 63, "6mo": 126, "1y": 252, "2y": 504, "3y": 756, "5y": 1260, "10y": 2520}
 
@@ -21,9 +21,10 @@ class FakeProvider:
     label = "Synthetic test data"
 
     def __init__(self, frames: dict[str, pd.DataFrame] | None = None, end: str | None = None,
-                 actions: dict[str, pd.DataFrame] | None = None) -> None:
+                 actions: dict[str, pd.DataFrame] | None = None, calendars: dict[str, dict] | None = None) -> None:
         self.frames = {k.upper(): v for k, v in (frames or {}).items()}
         self.action_frames = {k.upper(): v for k, v in (actions or {}).items()}   # none unless given
+        self.calendars = {k.upper(): v for k, v in (calendars or {}).items()}     # none unless given
         self.end = pd.Timestamp(end) if end else None
         self.down = False          # set True to simulate an outage
         self.calls: list[tuple] = []
@@ -85,6 +86,11 @@ class FakeProvider:
             if c not in frame:
                 frame[c] = 0.0
         return normalize_index(frame[ACTION_COLUMNS].astype(float).fillna(0.0))
+
+    def calendar(self, ticker: str) -> dict:
+        ticker = self._check(ticker)
+        self.calls.append(("calendar", ticker))
+        return {**empty_calendar(), **self.calendars.get(ticker, {})}
 
     def profile(self, ticker: str) -> dict:
         ticker = self._check(ticker)

@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, throwError } from 'rxjs';
 
-import { AccountType, ActionPick, BenchmarkComparison, ContributionRoom, Income, Overview, RebalancePlan, RoomType, Targets, CorporateActions, Journal, NoteDraft, ImportOptions, ImportPreview, ImportResult, NewEntry, NewOrder, NewPortfolio, OrderResult, PortfolioDetail, TaxReport, PortfolioListItem, PortfolioRisk, PositionSize, TradeResult } from './portfolio.models';
+import { AccountType, ActionPick, BenchmarkComparison, ContributionRoom, Income, Overview, RebalancePlan, RoomType, Targets, CorporateActions, Journal, NoteDraft, ImportOptions, ImportPreview, ImportResult, NewEntry, NewOrder, NewPortfolio, OrderResult, PortfolioDetail, TaxReport, PortfolioListItem, PortfolioRisk, PositionSize, TradeResult, WhatIf } from './portfolio.models';
 
 /** Admin portfolios API. The admin auth interceptor adds the Bearer token. */
 @Injectable({ providedIn: 'root' })
@@ -171,6 +171,10 @@ export class PortfolioApiService {
     if (q.entry) params = params.set('entry', q.entry);
     if (q.stop) params = params.set('stop', q.stop);
     return this.wrap(this.http.get<PositionSize>(`${this.base}/${id}/size`, { params }));
+  }
+
+  whatIf(id: number, t: { side: 'buy' | 'sell'; ticker: string; quantity: number; price?: number | null; fee?: number | null }): Observable<WhatIf> {
+    return this.wrap(this.http.post<WhatIf>(`${this.base}/${id}/what-if`, t));
   }
 
   private wrap<T>(req: Observable<T>): Observable<T> {

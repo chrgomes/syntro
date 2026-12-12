@@ -205,6 +205,17 @@ def portfolio_income(db: Session, md: MarketDataService, p: Portfolio, today: da
 
 
 # ---------- every portfolio together ----------
+WEEK = 7
+
+
+def week_change(hist: pd.DataFrame, today: date, days: int = WEEK) -> float:
+    """Gain over the last `days` days (value change less money put in), from a value history."""
+    cut = pd.Timestamp(today - pd.Timedelta(days=days))
+    then = hist[hist.index <= cut]
+    v0, n0 = (float(then["value"].iloc[-1]), float(then["netDeposits"].iloc[-1])) if len(then) else (0.0, 0.0)
+    return float(hist["value"].iloc[-1]) - v0 - (float(hist["netDeposits"].iloc[-1]) - n0)
+
+
 def _in(series: pd.Series, usdcad: pd.Series, frm: str, to: str) -> pd.Series:
     if frm == to or usdcad.empty:
         return series
@@ -264,6 +275,7 @@ def overview(db: Session, md: MarketDataService, currency: str = "CAD", include_
             m["accounts"].append({"id": p.id, "name": p.name, "quantity": h["quantity"]})
         valued.append((p, val["holdings"], conv))
         hist = value_history(md, p, txs, rates)
+        rows[-1]["weekChange"] = week_change(hist, today) * conv if not hist.empty else None
         if not hist.empty:
             hist_value.append(_in(hist["value"], rates.series, p.base_currency, currency))
             hist_net.append(_in(hist["netDeposits"], rates.series, p.base_currency, currency))
@@ -289,6 +301,7 @@ def overview(db: Session, md: MarketDataService, currency: str = "CAD", include_
         history = [{"date": d.strftime("%Y-%m-%d"), "value": round(float(v[d]), 2), "netDeposits": round(float(n[d]), 2)}
                    for d in days]
     totals["gainPct"] = total / totals["netDeposits"] - 1 if totals["netDeposits"] > 0 else None
+    totals["weekChange"] = sum(r.get("weekChange") or 0.0 for r in rows)
     return {
         "currency": currency, "includePaper": include_paper,
         "fxRate": {"usdcad": rates.usdcad(), "asOf": rates.series.index[-1].date().isoformat()}

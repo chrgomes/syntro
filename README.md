@@ -432,6 +432,31 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 - It's a research tool, not investment advice, and it places no trades. `yfinance` is an unofficial Yahoo
   client: keep it updated (`pip install -U yfinance`) and don't rely on it for production trading.
 
+### Calendar, screener, weekly digest and the pre-trade check
+
+- **Earnings and dividends** (`/admin/portfolios/calendar`): the next 30 days to 6 months of earnings reports
+  (with the EPS estimate) and ex-dividend dates for every held and watched stock, by day, with what the dividend
+  comes to on the shares held. Announced dates come from Yahoo; dates marked *expected* follow the stock's usual
+  dividend pattern. Optional reminders, from the day before up to 14 days ahead (watchlist stocks too, if you
+  choose), arrive as notifications under Alerts, once per date, and are emailed with the alerts.
+- **Screener** (`/admin/market/screener`): every stock and fund the app follows (the market overview's names, the
+  watchlist and the holdings), with returns, distance from the 52-week high, volatility, worst fall, RSI, the
+  200-day average, the opportunity score and the latest forecast. Filter by any of these, by sector, listing and
+  held or watched; sort by a column; start from a ready-made screen (strong score, pullback in an uptrend, oversold,
+  momentum leaders, calm) and save your own by name. Watch adds a stock to the watchlist.
+- **Weekly digest** (`/admin/alerts/digest`): one email on the day and hour you choose (the server's clock): the
+  week's change for each portfolio, the biggest movers among the holdings, score changes of 10 points or more,
+  the week's alerts and orders, trades closed in the last 30 days without a lesson and open trades without a stop,
+  the coming week's earnings and ex-dividend dates, contribution room exceeded, and expected dividends. Sent by
+  the background checker, once that day; previewed and sent on demand from the page. Needs SMTP set up; goes to the
+  addresses entered there, else `ALERT_NOTIFY_TO`.
+- **Check this trade first**: under the paper trade form and the tracked buy/sell form, the portfolio before and
+  after the trade (at your price, the latest close, or for paper the live price): value, cash, largest holding,
+  top 5, volatility, beta and 1-day value at risk, weights and sectors; then what's worth a second look: a holding
+  above 20% or a sector above 40%, cash going negative, more volatility, drift from the target allocation, the
+  gain or loss a sale realizes (and the superficial-loss rule in taxable accounts), earnings or an ex-dividend
+  date within 14 days, overbought RSI, a downtrend, a weak score or a forecast calling it down. Nothing is saved.
+
 ## Before going live
 
 - Set `APP_ENV=production` and a strong `SECRET_KEY`; serve over HTTPS.
@@ -494,6 +519,13 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 | GET | `/api/admin/portfolios/{id}/income` | Dividends received by month and expected over the next year |
 | GET | `/api/admin/overview?currency=CAD&include_paper=false` | Every portfolio added up: value, history, accounts, holdings, income, room |
 | GET, PUT, DELETE | `/api/admin/contribution-room[/{tfsa\|rrsp\|fhsa}]` | Contribution room by account type; set the CRA's figure; forget it |
+| POST | `/api/admin/portfolios/{id}/what-if` | The portfolio before and after a trade `{side, ticker, quantity, price?, fee?}`, and checks; saves nothing |
+| GET | `/api/admin/calendar?days=60` | Earnings and ex-dividend dates for held and watched stocks |
+| GET, PUT | `/api/admin/calendar/settings` | Calendar reminder settings |
+| GET | `/api/admin/market/screener` | Every followed stock with returns, risk, technicals, score; presets and saved screens |
+| POST, DELETE | `/api/admin/market/screener/saved[/{id}]` | Save a screen by name (same name replaces it); delete one |
+| GET, PUT | `/api/admin/digest/settings` | Weekly digest: on or off, day, hour, recipients |
+| GET, POST | `/api/admin/digest/preview`, `/api/admin/digest/send` | The digest as HTML; send it now |
 | GET | `/api/admin/tax-report?year=`, `/api/admin/tax-report/export.csv?year=` | Capital gains report for the taxable portfolios; as CSV |
 | GET, POST, PATCH, DELETE | `/api/admin/alerts[/{id}]` | Price alerts |
 | POST, GET | `/api/admin/alerts/check`, `/api/admin/alerts/status` | Check orders and alerts now; the background checker's state |

@@ -21,6 +21,7 @@ import { ACCOUNT_TYPES, AccountType, Currency, PortfolioKind, PortfolioListItem 
       </div>
       <div class="links">
         <a routerLink="overview" class="btn ink sm">Overview</a>
+        <a routerLink="calendar" class="btn line sm">Earnings and dividends</a>
         <a routerLink="journal" class="btn line sm">Trade journal</a>
         <a routerLink="tax" class="btn line sm">Capital gains report</a>
       </div>

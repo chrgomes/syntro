@@ -1,0 +1,41 @@
+:host { display: block; }
+.head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px 20px; flex-wrap: wrap; }
+.head h1 { margin-bottom: 6px; }
+.head p { margin: 0 0 14px; max-width: 72ch; }
+.head-actions { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
+.screens { display: grid; gap: 8px; margin-bottom: 4px; }
+.screens .note { margin: 0; }
+.chips button { min-height: 36px; font-size: 14px; }
+.sv { display: inline-flex; }
+.sv button:first-child { border-radius: 999px 0 0 999px; border-right: 0; }
+.sv .x { border-radius: 0 999px 999px 0; padding: 0 10px; color: var(--soft); }
+.filters { margin-top: 14px; }
+.fgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 12px 14px; align-items: end; }
+.fgrid label { font-size: 13px; }
+.fgrid input, .fgrid select { min-height: 40px; padding: 8px 10px; font-size: 15px; }
+.chk.tick { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 400; margin: 0; min-height: 40px; }
+.chk.tick input { width: 20px; height: 20px; margin: 0; accent-color: var(--link); }
+.factions { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-top: 14px; }
+.savebox { display: flex; gap: 8px; align-items: center; margin-left: auto; }
+.savebox input { width: 200px; min-height: 38px; padding: 6px 10px; font-size: 15px; }
+.scroll { margin-top: 18px; }
+th { white-space: nowrap; }
+.sorter { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer; }
+.sorter:hover { color: var(--ink); text-decoration: underline; }
+th[aria-sort] .sorter { color: var(--ink); }
+th[aria-sort=descending] .sorter::after { content: " ↓"; }
+th[aria-sort=ascending] .sorter::after { content: " ↑"; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sub { display: block; font-size: 12px; margin-top: 2px; }
+.pill { margin-left: 6px; font-size: 11px; padding: 1px 8px; vertical-align: 1px; }
+.score { display: inline-block; min-width: 34px; text-align: center; padding: 1px 6px; border-radius: 6px; font-weight: 600; background: var(--grid); }
+.score.strong { background: color-mix(in srgb, var(--positive) 22%, transparent); }
+.score.weak { background: color-mix(in srgb, var(--negative) 18%, transparent); }
+.up { color: var(--positive); }
+.down { color: var(--negative); }
+.empty { margin-top: 18px; }
+@media (max-width: 600px) {
+  .num { text-align: left; }
+  .savebox { margin-left: 0; width: 100%; }
+  .savebox input { flex: 1; width: auto; }
+}

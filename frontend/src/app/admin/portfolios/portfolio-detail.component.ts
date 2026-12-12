@@ -12,6 +12,7 @@ import { PortfolioChartComponent } from './portfolio-chart.component';
 import { PortfolioImportComponent } from './portfolio-import.component';
 import { PortfolioIncomeComponent } from './portfolio-income.component';
 import { PortfolioRebalanceComponent } from './portfolio-rebalance.component';
+import { WhatIfComponent } from './what-if.component';
 import { PortfolioRiskComponent } from './portfolio-risk.component';
 import { ACCOUNT_TYPES, AccountType, Currency, EntryKind, ImportResult, LedgerEntry, NewEntry, NoteDraft, OrderStatus, PaperOrder, PortfolioDetail, TradeSnapshot } from './portfolio.models';
 
@@ -20,7 +21,7 @@ const CAD_SUFFIXES = ['.TO', '.V', '.NE', '.CN'];
 /** One portfolio: value, gains, holdings, history and its ledger, with trading (paper) or entry (tracked). */
 @Component({
   selector: 'app-portfolio-detail',
-  imports: [FormsModule, NgTemplateOutlet, RouterLink, JournalFieldsComponent, PortfolioActionsComponent, PortfolioBenchmarkComponent, PortfolioChartComponent, PortfolioImportComponent, PortfolioIncomeComponent, PortfolioRebalanceComponent, PortfolioRiskComponent],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, JournalFieldsComponent, PortfolioActionsComponent, PortfolioBenchmarkComponent, PortfolioChartComponent, PortfolioImportComponent, PortfolioIncomeComponent, PortfolioRebalanceComponent, PortfolioRiskComponent, WhatIfComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'chart-theme' },
   templateUrl: './portfolio-detail.component.html',

@@ -1,0 +1,45 @@
+:host { display: block; }
+.back { display: inline-block; margin-bottom: 10px; font-size: 14px; }
+.head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px 20px; flex-wrap: wrap; }
+.head h1 { margin-bottom: 6px; }
+.head p { margin: 0 0 14px; max-width: 72ch; }
+.head-actions { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; }
+.head-actions label { margin: 0; font-size: 14px; }
+.head-actions select { width: auto; min-height: 0; padding: 6px 10px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 0 0 18px; }
+.tiles.stale { opacity: 0.6; }
+.tile { background: var(--panel); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+.t-label { font-size: 13px; color: var(--soft); }
+.t-value { font-size: 26px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.t-sub { font-size: 13px; color: var(--soft); }
+.filters { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; margin-bottom: 14px; }
+.chips button { min-height: 36px; font-size: 14px; }
+.chk { display: inline-flex; gap: 8px; align-items: center; font-weight: 400; font-size: 14px; margin: 0; }
+.chk input { width: 20px; height: 20px; margin: 0; accent-color: var(--link); }
+.agenda { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.day { display: grid; grid-template-columns: 130px 1fr; gap: 6px 18px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.date { display: flex; flex-direction: column; font-size: 14px; }
+.events { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ev { display: grid; grid-template-columns: 96px 1fr auto; gap: 4px 12px; align-items: baseline; font-size: 15px; }
+.kind { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 6px; text-align: center; background: var(--grid); }
+.kind.earn { background: color-mix(in srgb, var(--series-1) 22%, transparent); }
+.kind.div { background: color-mix(in srgb, var(--positive) 20%, transparent); }
+.what { min-width: 0; }
+.what .tk { margin-right: 6px; }
+.pill { font-size: 11px; padding: 0 7px; margin-right: 6px; }
+.sub { display: block; font-size: 13px; margin-top: 2px; }
+.amt { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.block { margin-top: 28px; }
+h2 { font-size: 22px; font-weight: 600; margin: 0 0 10px; }
+.panel h2 { font-size: 18px; }
+.rem { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: flex-end; }
+.rem label { font-size: 14px; }
+.rem select { width: auto; min-height: 40px; padding: 6px 10px; }
+.rem .chk { min-height: 40px; }
+@media (max-width: 600px) {
+  .day { grid-template-columns: 1fr; }
+  .date { flex-direction: row; gap: 8px; }
+  .ev { grid-template-columns: 1fr auto; }
+  .kind { grid-column: 1 / -1; justify-self: start; }
+}
+.plus { font-weight: 400; color: var(--soft); margin: 0 4px; }

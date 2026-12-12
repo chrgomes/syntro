@@ -646,3 +646,33 @@ export interface Overview {
   income: Income;
   room: ContributionRoom[];
 }
+
+/** The pre-trade check: the portfolio now and after a trade being considered. */
+export interface WhatIfState {
+  total: number;
+  cash: number;
+  cashByCurrency: { currency: Currency; amount: number }[];
+  holdings: number;
+  largest: { ticker: string; weight: number | null } | null;
+  top5: number;
+  currencies: Record<string, number | null>;
+  volatility: number | null;
+  beta: number | null;
+  var95: number | null;
+  var95Pct: number | null;
+}
+
+export interface WhatIfCheck { level: 'bad' | 'warn' | 'info' | 'ok'; text: string; }
+
+export interface WhatIf {
+  trade: { side: 'buy' | 'sell'; ticker: string; quantity: number; price: number; priceSource: 'given' | 'close' | 'live';
+    currency: Currency; fee: number; valueBase: number; realized: number | null; sector: string };
+  baseCurrency: Currency;
+  accountLabel: string;
+  pricesAsOf: string | null;
+  before: WhatIfState;
+  after: WhatIfState;
+  weights: { ticker: string; before: number | null; after: number | null; trade: boolean }[];
+  sectors: { sector: string; before: number | null; after: number | null }[];
+  checks: WhatIfCheck[];
+}

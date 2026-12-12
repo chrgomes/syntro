@@ -204,3 +204,6 @@ class MarketDataService:
 
     def actions(self, ticker: str) -> pd.DataFrame:
         return self.provider.actions(ticker)
+
+    def calendar(self, ticker: str) -> dict:
+        return self.provider.calendar(ticker)

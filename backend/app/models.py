@@ -404,3 +404,20 @@ PUBLIC_SETTING_KEYS = (
     "registration_status",
     "linkedin_url",
 )
+
+
+class Preference(Base):
+    """An admin preference stored as JSON by key: the weekly digest's and the calendar reminders' settings."""
+    __tablename__ = "preferences"
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class SavedScreen(Base):
+    """A stock screen the admin saved: its filters and sort, as the screener page sends them."""
+    __tablename__ = "saved_screens"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), unique=True)
+    filters: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)

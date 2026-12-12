@@ -13,13 +13,14 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
-from .base import ACTION_COLUMNS, MarketDataError, TTLCache, empty_actions, normalize_index, validate_ticker
+from .base import ACTION_COLUMNS, MarketDataError, TTLCache, empty_actions, empty_calendar, normalize_index, validate_ticker
 
 PRICE_TTL = 15 * 60            # daily history: 15 minutes
 QUOTE_TTL = 30                 # live quote: 30 seconds
 EARNINGS_TTL = 12 * 60 * 60
 PROFILE_TTL = 6 * 60 * 60
 ACTIONS_TTL = 12 * 60 * 60
+CALENDAR_TTL = 6 * 60 * 60
 SUMMARY_CHARS = 900
 
 
@@ -168,6 +169,39 @@ class YahooProvider:
             return out[~out.index.duplicated(keep="last")].sort_index()
 
         return self.cache.get(("earnings", ticker), EARNINGS_TTL, fetch)
+
+    def calendar(self, ticker: str) -> dict:
+        ticker = validate_ticker(ticker)
+
+        def day(v):
+            if v is None:
+                return None
+            try:
+                return pd.Timestamp(v).date()
+            except (TypeError, ValueError):
+                return None
+
+        def fetch():
+            try:
+                raw = _yf().Ticker(ticker).calendar
+            except Exception as exc:
+                text = str(exc)
+                if "404" in text or "No fundamentals" in text:      # funds have no calendar
+                    return empty_calendar()
+                raise MarketDataError(f"Yahoo Finance request for {ticker}'s calendar failed: {exc}") from exc
+            if not isinstance(raw, dict) or not raw:
+                return empty_calendar()
+            earnings = raw.get("Earnings Date") or []
+            if not isinstance(earnings, (list, tuple)):
+                earnings = [earnings]
+            return {
+                "earnings": sorted(d for d in (day(e) for e in earnings) if d),
+                "epsAverage": _clean_num(raw.get("Earnings Average")), "epsLow": _clean_num(raw.get("Earnings Low")),
+                "epsHigh": _clean_num(raw.get("Earnings High")), "revenueAverage": _clean_num(raw.get("Revenue Average")),
+                "exDividend": day(raw.get("Ex-Dividend Date")), "dividendDate": day(raw.get("Dividend Date")),
+            }
+
+        return self.cache.get(("calendar", ticker), CALENDAR_TTL, fetch)
 
     def actions(self, ticker: str) -> pd.DataFrame:
         ticker = validate_ticker(ticker)

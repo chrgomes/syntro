@@ -173,6 +173,8 @@
           {{ busy() ? 'Placing…' : orderType === 'market' ? (side === 'buy' ? 'Buy at live price' : 'Sell at live price') : 'Place ' + orderType + ' order' }}</button>
         <datalist id="held">@for (t of heldTickers(); track t) { <option [value]="t"></option> }</datalist>
       </form>
+      <app-what-if [portfolioId]="p.id" [side]="side" [ticker]="tradeTicker" [quantity]="tradeQty"
+                   [price]="orderType === 'market' ? null : orderPrice" />
       @if (orderType === 'market') {
         <p class="note">Fills the whole order at the latest live price, with no fee. Buying a
           {{ b === 'CAD' ? 'US' : 'Canadian' }} stock converts any {{ b === 'CAD' ? 'US' : 'Canadian' }} cash shortfall from your
@@ -281,6 +283,9 @@
       <button class="btn ink sm" type="submit" [disabled]="busy()">{{ busy() ? 'Saving…' : 'Add ' + kindLabel[entry.kind].toLowerCase() }}</button>
       @if (!paper() && formError()) { <p class="err" role="alert">{{ formError() }}</p> }
     </form>
+    @if (entry.kind === 'buy' || entry.kind === 'sell') {
+      <app-what-if [portfolioId]="p.id" [side]="entry.kind" [ticker]="entry.ticker" [quantity]="entry.quantity" [price]="entry.price" [fee]="entry.fee" />
+    }
     @if (!paper()) {
       <p class="note">Each entry is checked against the whole ledger: you can't sell shares you didn't hold on that date.
         US amounts count in {{ b }} at that day's exchange rate.</p>

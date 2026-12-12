@@ -48,7 +48,7 @@ from ..alerts.rules import describe_order
 from ..db import get_db
 from ..marketdata import MarketDataError, market_data, validate_ticker
 from ..models import PaperOrder, Portfolio, PortfolioTransaction, now
-from ..portfolio import engine, importer, planning, service
+from ..portfolio import engine, importer, planning, service, whatif
 from ..portfolio.engine import FX_TICKER, LedgerError
 from ..security import require_admin
 
@@ -565,4 +565,23 @@ def get_income(pid: int, db: Session = Depends(get_db)):
     try:
         return planning.portfolio_income(db, market_data(db), _get(db, pid))
     except LedgerError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+class WhatIfIn(BaseModel):
+    side: Literal["buy", "sell"]
+    ticker: str = Field(min_length=1, max_length=15)
+    quantity: float = Field(gt=0, le=1e9)
+    price: float | None = Field(default=None, gt=0, le=1e7)
+    fee: float = Field(default=0.0, ge=0, le=1e5)
+
+
+@router.post("/{pid}/what-if")
+def what_if(pid: int, body: WhatIfIn, db: Session = Depends(get_db)):
+    """The portfolio before and after a trade you're thinking about, and anything worth a second look. Saves nothing."""
+    p = _get(db, pid)
+    try:
+        ticker = validate_ticker(body.ticker)
+        return whatif.check(db, market_data(db), p, body.side, ticker, body.quantity, body.price, body.fee)
+    except (LedgerError, MarketDataError) as exc:
         raise HTTPException(422, str(exc)) from exc
