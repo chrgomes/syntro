@@ -59,6 +59,31 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/legal.component').then(m => m.LegalComponent),
     data: { doc: 'payments', ...seo('Payment policy', 'How payments to SYNTRO Capital work, and how to protect yourself from payment fraud.') },
   },
+  {
+    path: 'data-processing-agreement',
+    loadComponent: () => import('./pages/legal.component').then(m => m.LegalComponent),
+    data: { doc: 'dpa', ...seo('Data processing agreement', 'The terms under which SYNTRO Capital processes personal information for clients, and what it requires of its service providers.') },
+  },
+  {
+    path: 'cookie-policy',
+    loadComponent: () => import('./pages/legal.component').then(m => m.LegalComponent),
+    data: { doc: 'cookies', ...seo('Cookies and consent', 'What the SYNTRO Capital website saves in your browser, why, and your choices.') },
+  },
+  {
+    path: 'third-party-disclosure',
+    loadComponent: () => import('./pages/legal.component').then(m => m.LegalComponent),
+    data: { doc: 'thirdparty', ...seo('Third-party disclosure', 'The outside companies involved in running the SYNTRO Capital website, what they receive, and our relationships with other firms.') },
+  },
+  {
+    path: 'data-security',
+    loadComponent: () => import('./pages/legal.component').then(m => m.LegalComponent),
+    data: { doc: 'security', ...seo('Data security policy', 'How SYNTRO Capital protects information, and how to report a security concern.') },
+  },
+  {
+    path: 'intellectual-property',
+    loadComponent: () => import('./pages/legal.component').then(m => m.LegalComponent),
+    data: { doc: 'ip', ...seo('Intellectual property', 'Who owns the content of the SYNTRO Capital website, how you may use it, and how to report an infringement.') },
+  },
   { path: 'admin', loadChildren: () => import('./admin/admin.routes').then(m => m.ADMIN_ROUTES) },
   {
     path: '**',

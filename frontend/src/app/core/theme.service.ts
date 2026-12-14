@@ -35,6 +35,13 @@ export class ThemeService {
     this.apply();
   }
 
+  /** Forgets the saved choice: the site follows the system setting again. */
+  forget(): void {
+    this.choice.set(null);
+    try { localStorage.removeItem(KEY); } catch { /* nothing saved */ }
+    this.apply();
+  }
+
   private read(): Theme | null {
     try {
       const t = localStorage.getItem(KEY);

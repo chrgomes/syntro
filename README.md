@@ -190,12 +190,17 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 ## What is implemented
 
 **Public pages**, matching the sitemap: `/`, `/about`, `/intelligence`, `/investment-approach`,
-`/risk-governance`, `/insights`, `/insights/:slug`, `/contact`, and the policies `/privacy-policy`, `/terms` and
-`/payment-policy` (linked from the footer on every page, the contact form's consent box and the disclosures).
+`/risk-governance`, `/insights`, `/insights/:slug`, `/contact`, and the policies `/privacy-policy`, `/terms`,
+`/payment-policy`, `/cookie-policy`, `/data-security`, `/data-processing-agreement`, `/third-party-disclosure` and
+`/intellectual-property` (linked from the footer on every page, the contact form's consent box and the disclosures).
 
 - **Policies** live in `pages/legal.component.ts` (one component, the document chosen by route data); update
-  `UPDATED` there when the text changes. Contact details come from the admin's site settings. They describe what the
-  site actually does (no tracking cookies, no payments taken) and should be reviewed by a lawyer before launch.
+  that document's date in `UPDATED` there when its text changes. Contact details come from the admin's site settings.
+  They describe what the site actually does (no cookies at all, no payments taken, the security measures that are
+  built) and should be reviewed by a lawyer before launch. If anything optional is ever saved in visitors' browsers
+  (statistics, for example), the cookie page promises a consent prompt first; its table of what is saved lives in
+  the same file. The security page says browsers are told to always use HTTPS: that needs `TRUST_PROXY=true`
+  behind nginx in production (see "Before going live").
 
 - Every page sets its own title, description, Open Graph tags and canonical URL. Admin pages are `noindex`.
 - Capabilities carry a **Research / Proposed / Implemented** label. Nothing is marked Implemented.
