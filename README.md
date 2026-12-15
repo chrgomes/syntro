@@ -22,7 +22,7 @@ syntro-app/
 │   ├── migrations/     Alembic migrations (0001 = baseline schema, then one file per change)
 │   ├── .env.example    local settings (copy to backend/.env)
 │   └── tests/          API, predictor and migration tests
-├── frontend/           Angular 19 (standalone components, signals)
+├── frontend/           Angular 20 (standalone components, signals)
 │   ├── public/brand/   logo marks (white, black) and icons
 │   └── src/app/
 │       ├── pages/          the 7 public pages + article detail + 404
@@ -43,7 +43,7 @@ This is the main way to run SYNTRO. Everything stays on your machine: the API li
 | Tool | Windows | macOS |
 | --- | --- | --- |
 | Python 3.11+ | python.org installer (tick "Add to PATH") | `brew install python@3.12` |
-| Node 20+ | nodejs.org LTS installer | `brew install node@20` |
+| Node 22 (or 20.19+) | nodejs.org LTS installer | `brew install node@22` |
 | MySQL 8 | MySQL Installer → "Server only" | `brew install mysql && brew services start mysql` |
 
 ### 2. Create the database (once)
