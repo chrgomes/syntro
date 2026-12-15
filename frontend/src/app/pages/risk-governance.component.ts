@@ -29,7 +29,7 @@ import { SiteSettings } from '../core/models';
         <div><h3>Regulatory status</h3><p>{{ settings()?.registration_status || 'Registration details will be published here once confirmed. Nothing on this website should be read as a claim of registration with any securities regulator.' }}</p></div>
         <div><h3>No offer</h3><p>This website is for information only. It is not an offer to sell, or a solicitation of an offer to buy, any security or investment product.</p></div>
         <div><h3>Forward-looking statements</h3><p>Descriptions of proposed methods and plans are forward-looking and may change. Investing involves risk, including the loss of capital.</p></div>
-        <div><h3>Privacy</h3><p>Information submitted through this website is used only to respond to inquiries. Read our <a routerLink="/privacy-policy">privacy policy</a>, <a routerLink="/terms">terms and conditions</a> and <a routerLink="/payment-policy">payment policy</a>.</p></div>
+        <div><h3>Privacy</h3><p>Information submitted through this website is used only to respond to inquiries. Read our <a routerLink="/privacy-policy">privacy policy</a>, <a routerLink="/data-security">data security policy</a> and <a routerLink="/cookie-policy">cookie policy</a>.</p></div>
       </div>
     </div></section>`,
   changeDetection: ChangeDetectionStrategy.OnPush,
