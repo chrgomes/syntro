@@ -1,3 +1,4 @@
+import csv
 import re
 import unicodedata
 
@@ -23,6 +24,29 @@ def unique_article_slug(db: Session, base: str, exclude_id: int | None = None) -
             return slug
         slug = f"{base}-{n}"
         n += 1
+
+
+# A spreadsheet treats a cell starting with one of these as a formula (tab and return too: some trim them first).
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+_PLAIN_NUMBER = re.compile(r"^[+-]?\d+(\.\d+)?$")
+
+
+def safe_cell(value):
+    """A text cell that can't run as a formula when the file is opened in a spreadsheet: prefixed with '.
+    Plain numbers (-12.50) are left alone."""
+    if isinstance(value, str) and value.startswith(_FORMULA_START) and not _PLAIN_NUMBER.match(value):
+        return "'" + value
+    return value
+
+
+class SafeCsvWriter:
+    """csv.writer whose rows go through safe_cell: use it for every CSV the admin downloads."""
+
+    def __init__(self, buf):
+        self._w = csv.writer(buf)
+
+    def writerow(self, row) -> None:
+        self._w.writerow([safe_cell(c) for c in row])
 
 
 def escape_like(term: str) -> str:

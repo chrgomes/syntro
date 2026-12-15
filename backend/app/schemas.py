@@ -126,6 +126,7 @@ class TokenOut(BaseModel):
     mfa_required: bool | None = None          # two-factor on: send a code to /api/admin/login/2fa with mfa_token
     mfa_token: str | None = None
     idle_timeout: int | None = None           # seconds without use before the session ends (0: never)
+    setup_2fa: bool | None = None             # two-factor is required but off: only Account is open until it's on
 
 
 class InquiryOut(BaseModel):

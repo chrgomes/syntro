@@ -25,7 +25,7 @@ def test_migrations_match_models(tmp_path, monkeypatch):
     url = f"sqlite:///{tmp_path / 'migrated.db'}"
     cfg = Config(os.path.join(BACKEND, "alembic.ini"))
     cfg.set_main_option("script_location", os.path.join(BACKEND, "migrations"))
-    monkeypatch.setattr("app.config.settings", type("S", (), {"database_url": url})())
+    monkeypatch.setattr("app.config.settings", type("S", (), {"database_url": url, "migration_database_url": ""})())
     command.upgrade(cfg, "head")
 
     engine = create_engine(url)
@@ -39,7 +39,7 @@ def test_downgrade_then_upgrade(tmp_path, monkeypatch):
     url = f"sqlite:///{tmp_path / 'roundtrip.db'}"
     cfg = Config(os.path.join(BACKEND, "alembic.ini"))
     cfg.set_main_option("script_location", os.path.join(BACKEND, "migrations"))
-    monkeypatch.setattr("app.config.settings", type("S", (), {"database_url": url})())
+    monkeypatch.setattr("app.config.settings", type("S", (), {"database_url": url, "migration_database_url": ""})())
     command.upgrade(cfg, "head")
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")
@@ -55,7 +55,7 @@ def test_0003_links_existing_runs_to_the_baseline_version(tmp_path, monkeypatch)
     url = f"sqlite:///{tmp_path / 'backfill.db'}"
     cfg = Config(os.path.join(BACKEND, "alembic.ini"))
     cfg.set_main_option("script_location", os.path.join(BACKEND, "migrations"))
-    monkeypatch.setattr("app.config.settings", type("S", (), {"database_url": url})())
+    monkeypatch.setattr("app.config.settings", type("S", (), {"database_url": url, "migration_database_url": ""})())
     command.upgrade(cfg, "0002")
 
     engine = create_engine(url)

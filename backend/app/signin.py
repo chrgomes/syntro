@@ -87,7 +87,7 @@ def start_session(db: Session, user: AdminUser, request: Request, background: Ba
     if not known:
         notify(background, user, "New sign-in to your admin account",
                f"Browser: {audit.browser_name(agent)}\nWhen: {now():%Y-%m-%d %H:%M} UTC\n\n({agent or 'no browser details'})")
-    return session_reply(create_token(user, s), s)
+    return session_reply(create_token(user, s), s, user)
 
 
 def new_session_for(db: Session, user: AdminUser, request: Request) -> dict:
@@ -96,4 +96,4 @@ def new_session_for(db: Session, user: AdminUser, request: Request) -> dict:
     ip_hash, agent = audit.request_info(request)
     s = open_session(db, user, ip_hash, agent, current.device_hash if current else None)
     db.commit()
-    return session_reply(create_token(user, s), s)
+    return session_reply(create_token(user, s), s, user)

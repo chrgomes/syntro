@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnDestroy, effect, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/auth';
 import { ThemeToggleComponent } from '../shared/theme-toggle.component';
@@ -30,12 +30,13 @@ import { AlertsApiService } from './alerts/alerts-api.service';
     </div>`,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class AdminLayoutComponent implements OnInit, OnDestroy {
+export class AdminLayoutComponent implements OnDestroy {
   auth = inject(AuthService);
   alertsApi = inject(AlertsApiService);
 
-  ngOnInit(): void {
-    this.alertsApi.watchUnread();
+  constructor() {
+    // the unread count needs the rest of the admin, closed until two-factor is on (when it's required)
+    effect(() => { if (this.auth.needsTwoFactor()) this.alertsApi.stopWatching(); else this.alertsApi.watchUnread(); });
   }
 
   ngOnDestroy(): void {

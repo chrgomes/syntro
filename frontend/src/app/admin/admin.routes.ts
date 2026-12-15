@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard } from '../core/auth';
+import { authGuard, twoFactorGuard } from '../core/auth';
 
 const noindex = (title: string) => ({ seo: { title: `${title} · Admin`, description: 'SYNTRO Capital administration.', noindex: true } });
 
@@ -14,6 +14,7 @@ export const ADMIN_ROUTES: Routes = [
   {
     path: '',
     canActivate: [authGuard],
+    canActivateChild: [twoFactorGuard],
     loadComponent: () => import('./admin-layout.component').then(m => m.AdminLayoutComponent),
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'inquiries' },

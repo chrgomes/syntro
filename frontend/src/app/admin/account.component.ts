@@ -12,6 +12,7 @@ interface Account {
   passwordChangedAt: string | null;
   emailConfigured: boolean;
   minPassword: number;
+  twoFactorRequired?: boolean;
 }
 interface Setup { secret: string; uri: string; qrSvg: string; }
 interface OpenSession { id: string; current: boolean; userAgent: string; createdAt: string; lastSeenAt: string; }
@@ -33,6 +34,10 @@ const WARN = new Set(['sign_in_failed', 'sign_in_blocked', 'account_locked', 'co
     @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
     @if (a(); as acc) {
       <p class="soft">Signed in as <b>{{ acc.email }}</b>.</p>
+      @if (acc.twoFactorRequired && !acc.twoFactor) {
+        <p class="warnbox" role="note"><b>Turn on two-factor sign-in to continue.</b> It's required for this admin, so the
+          other pages open once it's on.</p>
+      }
       @if (recovery() === 'low' && acc.twoFactor) {
         <p class="warnbox" role="note">You signed in with a recovery code and have {{ acc.recoveryCodesLeft }} left. Make a new set below.</p>
       }
@@ -85,7 +90,9 @@ const WARN = new Set(['sign_in_failed', 'sign_in_blocked', 'account_locked', 'co
             <div><label for="tf-c2">Code from the app, or a recovery code</label>
               <input id="tf-c2" formControlName="code" autocomplete="one-time-code" maxlength="20" class="code"></div>
             <button class="btn line sm" type="button" (click)="newCodes()" [disabled]="busy() || pwCode.invalid">New recovery codes</button>
-            <button class="btn line sm danger" type="button" (click)="disable()" [disabled]="busy() || pwCode.invalid">Turn off</button>
+            @if (!acc.twoFactorRequired) {
+              <button class="btn line sm danger" type="button" (click)="disable()" [disabled]="busy() || pwCode.invalid">Turn off</button>
+            }
           </form>
         }
         @if (tfMsg()) { <p class="note" role="status">{{ tfMsg() }}</p> }

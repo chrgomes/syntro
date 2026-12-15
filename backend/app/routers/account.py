@@ -157,7 +157,7 @@ def account_out(user: AdminUser) -> dict:
             "recoveryCodesLeft": len(user.recovery_codes or []) if user.totp_secret else 0,
             "passwordChangedAt": user.password_changed_at.isoformat() + "Z" if user.password_changed_at else None,
             "emailConfigured": digest_configured(), "minPassword": MIN_PASSWORD,
-            "idleTimeout": settings.idle_timeout_minutes * 60}
+            "idleTimeout": settings.idle_timeout_minutes * 60, "twoFactorRequired": settings.require_2fa}
 
 
 # ---------- sign-in, second step ----------
@@ -303,6 +303,10 @@ def disable_2fa(body: PasswordAndCode, request: Request, background: BackgroundT
                 user: AdminUser = Depends(require_admin), db: Session = Depends(get_db)):
     if not user.totp_secret:
         raise HTTPException(status.HTTP_409_CONFLICT, "Two-factor sign-in is already off.")
+    if settings.require_2fa:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Two-factor sign-in is required, so it stays on. To move it to a "
+                                                      "new phone, run `python -m app.manage disable-2fa` on the server, "
+                                                      "then sign in and set it up again.")
     _need_password(user, body.password)
     _need_code(db, user, body.code, request)
     user.totp_secret = user.totp_pending = user.totp_last_step = None
