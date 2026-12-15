@@ -32,8 +32,7 @@ import { SiteSettings } from '../core/models';
         <a routerLink="/terms">Terms and conditions</a>
         <a routerLink="/payment-policy">Payment policy</a>
         <a routerLink="/cookie-policy">Cookies</a>
-        <a routerLink="/data-processing-agreement">Data processing agreement</a>
-        <a routerLink="/third-party-disclosure">Third-party disclosure</a>
+        <a routerLink="/data-policy">Data policy</a>
       </nav>
       <div class="legal">
         © {{ year }} SYNTRO Capital. For information only; not an offer or solicitation.

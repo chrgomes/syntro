@@ -191,16 +191,17 @@ Open http://localhost:8080 for the site and http://localhost:8080/admin for the 
 
 **Public pages**, matching the sitemap: `/`, `/about`, `/intelligence`, `/investment-approach`,
 `/risk-governance`, `/insights`, `/insights/:slug`, `/contact`, and the policies `/privacy-policy`, `/terms`,
-`/payment-policy`, `/cookie-policy`, `/data-processing-agreement` and `/third-party-disclosure` (linked from the
-footer on every page, the contact form's consent box and the disclosures). Data security and intellectual property
-are sections of the terms; `/data-security` and `/intellectual-property` redirect to them.
+`/payment-policy`, `/cookie-policy` and `/data-policy` (linked from the footer on every page, the contact form's
+consent box and the disclosures). Intellectual property and third parties are sections of the terms; data security
+and the data processing agreement make up the data policy. The old addresses `/intellectual-property`,
+`/third-party-disclosure`, `/data-security` and `/data-processing-agreement` redirect to those sections.
 
 - **Policies** live in `pages/legal.component.ts` (one component, the document chosen by route data); update
   that document's date in `UPDATED` there when its text changes. Contact details come from the admin's site settings.
   They describe what the site actually does (no cookies at all, no payments taken, the security measures that are
   built) and should be reviewed by a lawyer before launch. If anything optional is ever saved in visitors' browsers
   (statistics, for example), the cookie page promises a consent prompt first; its table of what is saved lives in
-  the same file. The terms' data security section says browsers are told to always use HTTPS: that needs `TRUST_PROXY=true`
+  the same file. The data policy's security section says browsers are told to always use HTTPS: that needs `TRUST_PROXY=true`
   behind nginx in production (see "Before going live").
 
 - Every page sets its own title, description, Open Graph tags and canonical URL. Admin pages are `noindex`.

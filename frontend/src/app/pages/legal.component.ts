@@ -6,7 +6,7 @@ import { ApiService } from '../core/api.service';
 import { SiteSettings } from '../core/models';
 import { ThemeService } from '../core/theme.service';
 
-export type LegalDoc = 'privacy' | 'terms' | 'payments' | 'dpa' | 'cookies' | 'thirdparty';
+export type LegalDoc = 'privacy' | 'terms' | 'payments' | 'data' | 'cookies';
 
 /** A paragraph, or a list when it is an array. */
 type Block = string | string[];
@@ -14,8 +14,7 @@ interface Section { id: string; title: string; body: Block[]; }
 interface Doc { title: string; intro: string; sections: Section[]; }
 
 const UPDATED: Record<LegalDoc, string> = {
-  privacy: '2026-12-14', terms: '2026-12-15', payments: '2026-12-12', dpa: '2026-12-15', cookies: '2026-12-14',
-  thirdparty: '2026-12-14',
+  privacy: '2026-12-14', terms: '2026-12-15', payments: '2026-12-12', data: '2026-12-15', cookies: '2026-12-14',
 };
 const CONTACT = '{contact}';      // replaced with the contact details from the site settings
 const STORAGE = '{storage}';      // the table of what the website saves in the browser
@@ -78,10 +77,10 @@ const DOCS: Record<LegalDoc, Doc> = {
   },
   terms: {
     title: 'Terms and conditions',
-    intro: 'The terms that apply when you use this website, including how we protect information and who owns its content. By using it, you agree to them; if you don’t agree, please don’t use the website.',
+    intro: 'The terms that apply when you use this website, including who owns its content and which outside companies are involved. By using it, you agree to them; if you don’t agree, please don’t use the website.',
     sections: [
       { id: 'about', title: 'About these terms', body: [
-        'These terms apply to the website operated by SYNTRO Capital (“SYNTRO”, “we”, “us”). Our privacy policy, payment policy, and cookies and consent page also apply and form part of these terms. These terms include how we protect information and how we handle intellectual property.',
+        'These terms apply to the website operated by SYNTRO Capital (“SYNTRO”, “we”, “us”). Our privacy policy, payment policy, data policy, and cookies and consent page also apply and form part of these terms. These terms include how we handle intellectual property and the third parties involved in running the website.',
       ] },
       { id: 'information', title: 'Information only, not advice or an offer', body: [
         'Everything on this website is general information. It is not investment, financial, legal, tax or accounting advice, and it does not take into account anyone’s objectives, financial situation or needs.',
@@ -125,33 +124,23 @@ const DOCS: Record<LegalDoc, Doc> = {
           'send spam, harmful code or abusive messages through the contact form.',
         ],
       ] },
-      { id: 'data-security', title: 'Data security', body: [
-        'We collect as little personal information as we can, keep it only as long as we need it, and protect what we keep with safeguards suited to its sensitivity. We review them as our systems and business change.',
+      { id: 'third-parties', title: 'Third parties', body: [
+        'We don’t sell, rent or trade personal information, and we don’t share it with anyone for their own marketing. A small number of service providers help us run the website. They receive personal information only where their service needs it, and only to provide that service to us:',
         [
-          'The website is served only over encrypted connections (HTTPS), and browsers are told to use encryption on every visit, so what you send through the contact form is encrypted on its way to us.',
-          'IP addresses are stored only as a one-way, keyed hash, never the address itself.',
-          'The secrets behind two-factor sign-in are kept encrypted, and recovery and password-reset codes are stored only as hashes.',
-          'Each security job, such as signing sessions or encrypting secrets, uses its own key, so one key on its own can’t unlock the others.',
-          'Personal information is deleted when we no longer need it, as described in our privacy policy.',
+          'Hosting: the company whose servers run this website and store its database, including inquiries sent through the contact form.',
+          'Email delivery: the service that delivers notifications of new inquiries to our team, and our replies to you. It handles your name, email address and message.',
         ],
+        'Each provider is bound by contract to use the information only to provide its service to us, to keep it confidential and to protect it, as set out in our data policy. Some providers may store or process information outside Canada.',
+        'Our internal research tools use market data from outside sources, such as Yahoo Finance and, optionally, Alpha Vantage for news. We only request market information from them, such as prices and company news, and never send them personal information about visitors or clients.',
+        'The website loads no outside fonts, analytics, advertising, social media widgets or embedded content. The share links on articles go to LinkedIn or X only if you click them. We will update these terms when we add or replace a provider that handles personal information.',
       ] },
-      { id: 'access', title: 'Access and monitoring', body: [
-        [
-          'Only authorized SYNTRO personnel can reach stored information, through protected administrator accounts.',
-          'Administrator sign-in can require a second step with a code from an authenticator app, and passwords must be long. Passwords are stored only in a strongly hashed form, never as written.',
-          'Repeated wrong passwords lock the account for a while, and sign-in attempts are rate-limited.',
-          'Sessions end when someone signs out, and automatically after a period without use.',
-          'A new device signing in, a locked account, or a change to sign-in settings triggers an email alert.',
-          'Sign-ins, failed attempts, changes to account settings, imports and deletions are written to an audit log that authorized personnel review, kept for a year.',
-        ],
-        'The website also tells browsers to block content from unexpected places, not to show our pages inside other websites, and not to give pages access to the camera, microphone or location. Oversized requests are refused, the contact form is protected against automated spam, and the software we depend on is kept up to date and checked for known vulnerabilities. Service providers that handle personal information for us must protect it to a comparable standard, under written contract.',
+      { id: 'disclosure', title: 'When we disclose information', body: [
+        'We may disclose information if the law requires it, for example in response to a court order or a lawful request from a regulator or the police, or where necessary to protect our rights, our visitors or the public. Where the law allows, we will tell you first.',
+        'If SYNTRO merges with, or is acquired by, another organization, personal information may pass to it as part of the transaction. It would remain protected by our privacy policy, and we would tell you before it is used in any new way.',
       ] },
-      { id: 'incidents', title: 'Security incidents', body: [
-        'If we learn of unauthorized access to personal information, we act at once to contain it, find out what happened and prevent it happening again. If a breach creates a real risk of significant harm, we notify the people affected and the Office of the Privacy Commissioner of Canada, as the law requires, and keep a record of every breach.',
-        'No system is completely secure, and we can’t guarantee that information will never be accessed without authorization. Please don’t send us sensitive information, such as financial account numbers or government identification, through the contact form.',
-      ] },
-      { id: 'report', title: 'Reporting a security concern', body: [
-        'If you believe you have found a security weakness in this website, please tell us privately using the details below, with enough information for us to reproduce it. Please don’t access or change information that isn’t yours, disrupt the website, or share the weakness publicly before we have had a reasonable chance to fix it. We will acknowledge your report and keep you informed.',
+      { id: 'relationships', title: 'Our relationships with other firms', body: [
+        'SYNTRO is independent. We don’t receive payment, referral fees or other benefits for mentioning any company, security, product or service on this website, and a mention is not an endorsement or a recommendation. If that ever changes, we will disclose the relationship next to the mention.',
+        'Information that comes from third parties, such as market data, is believed to be reliable but is not guaranteed by us or by them, and may be delayed or contain errors.',
       ] },
       { id: 'links', title: 'Links to other websites', body: [
         'The website may link to websites we don’t control. We aren’t responsible for their content, products or privacy practices, and a link isn’t an endorsement.',
@@ -206,13 +195,41 @@ const DOCS: Record<LegalDoc, Doc> = {
       { id: 'contact', title: 'Contact us', body: [CONTACT] },
     ],
   },
-  dpa: {
-    title: 'Data processing agreement',
-    intro: 'The terms under which SYNTRO Capital processes personal information on behalf of a client, and what we require of the service providers that process personal information for us.',
+  data: {
+    title: 'Data policy',
+    intro: 'How SYNTRO Capital protects information, how to report a security concern, and the terms under which we process personal information on behalf of a client.',
     sections: [
-      { id: 'scope', title: 'What this agreement covers', body: [
-        'This agreement applies when SYNTRO Capital (“SYNTRO”, “we”, “us”) processes personal information on behalf of a client under a written services agreement (the “client”), for example information about the client’s own investors or staff. In that relationship the client decides why and how the information is used, and SYNTRO processes it only to provide the agreed services.',
-        'It forms part of the services agreement. If the services agreement contains its own data processing terms, those terms apply where they differ from this page. For personal information that SYNTRO collects for its own purposes, such as inquiries sent through this website, our privacy policy applies instead.',
+      { id: 'data-security', title: 'Data security', body: [
+        'We collect as little personal information as we can, keep it only as long as we need it, and protect what we keep with safeguards suited to its sensitivity. We review them as our systems and business change.',
+        [
+          'The website is served only over encrypted connections (HTTPS), and browsers are told to use encryption on every visit, so what you send through the contact form is encrypted on its way to us.',
+          'IP addresses are stored only as a one-way, keyed hash, never the address itself.',
+          'The secrets behind two-factor sign-in are kept encrypted, and recovery and password-reset codes are stored only as hashes.',
+          'Each security job, such as signing sessions or encrypting secrets, uses its own key, so one key on its own can’t unlock the others.',
+          'Personal information is deleted when we no longer need it, as described in our privacy policy.',
+        ],
+      ] },
+      { id: 'access', title: 'Access and monitoring', body: [
+        [
+          'Only authorized SYNTRO personnel can reach stored information, through protected administrator accounts.',
+          'Administrator sign-in can require a second step with a code from an authenticator app, and passwords must be long. Passwords are stored only in a strongly hashed form, never as written.',
+          'Repeated wrong passwords lock the account for a while, and sign-in attempts are rate-limited.',
+          'Sessions end when someone signs out, and automatically after a period without use.',
+          'A new device signing in, a locked account, or a change to sign-in settings triggers an email alert.',
+          'Sign-ins, failed attempts, changes to account settings, imports and deletions are written to an audit log that authorized personnel review, kept for a year.',
+        ],
+        'The website also tells browsers to block content from unexpected places, not to show our pages inside other websites, and not to give pages access to the camera, microphone or location. Oversized requests are refused, the contact form is protected against automated spam, and the software we depend on is kept up to date and checked for known vulnerabilities. Service providers that handle personal information for us must protect it to a comparable standard, under written contract.',
+      ] },
+      { id: 'incidents', title: 'Security incidents', body: [
+        'If we learn of unauthorized access to personal information, we act at once to contain it, find out what happened and prevent it happening again. If a breach creates a real risk of significant harm, we notify the people affected and the Office of the Privacy Commissioner of Canada, as the law requires, and keep a record of every breach.',
+        'No system is completely secure, and we can’t guarantee that information will never be accessed without authorization. Please don’t send us sensitive information, such as financial account numbers or government identification, through the contact form.',
+      ] },
+      { id: 'report', title: 'Reporting a security concern', body: [
+        'If you believe you have found a security weakness in this website, please tell us privately using the details below, with enough information for us to reproduce it. Please don’t access or change information that isn’t yours, disrupt the website, or share the weakness publicly before we have had a reasonable chance to fix it. We will acknowledge your report and keep you informed.',
+      ] },
+      { id: 'processing', title: 'Processing information for clients', body: [
+        'This section and the ones after it apply when SYNTRO Capital (“SYNTRO”, “we”, “us”) processes personal information on behalf of a client under a written services agreement (the “client”), for example information about the client’s own investors or staff. In that relationship the client decides why and how the information is used, and SYNTRO processes it only to provide the agreed services.',
+        'Together they form the data processing agreement that is part of the services agreement. If the services agreement contains its own data processing terms, those terms apply where they differ from this page. For personal information that SYNTRO collects for its own purposes, such as inquiries sent through this website, our privacy policy applies instead.',
       ] },
       { id: 'instructions', title: 'Processing only on instructions', body: [
         'We will:',
@@ -226,7 +243,7 @@ const DOCS: Record<LegalDoc, Doc> = {
         'Only SYNTRO personnel who need the information to provide the services can access it, and each of them is bound by a duty of confidentiality that continues after their role ends.',
       ] },
       { id: 'safeguards', title: 'Security safeguards', body: [
-        'We protect the information with safeguards suited to its sensitivity, as described in the data security section of our terms and conditions, including encrypted connections, two-factor sign-in for administrator accounts, access limited by role, and a log of sign-ins and changes. We review these safeguards regularly and as the services change.',
+        'We protect the information with safeguards suited to its sensitivity, as described in the data security section above, including encrypted connections, two-factor sign-in for administrator accounts, access limited by role, and a log of sign-ins and changes. We review these safeguards regularly and as the services change.',
       ] },
       { id: 'subprocessors', title: 'Service providers (subprocessors)', body: [
         'We use service providers only where the services need them, such as hosting and email delivery. Before a provider processes a client’s personal information, we:',
@@ -235,7 +252,7 @@ const DOCS: Record<LegalDoc, Doc> = {
           'bind it by written contract to process the information only on our instructions, keep it confidential and protect it;',
           'remain responsible to the client for its work.',
         ],
-        'Our third-party disclosure page lists the kinds of providers we use. We will tell the client before adding or replacing a provider that processes its information, so the client can object.',
+        'The third parties section of our terms and conditions lists the kinds of providers we use. We will tell the client before adding or replacing a provider that processes its information, so the client can object.',
       ] },
       { id: 'location', title: 'Where information is processed', body: [
         'We aim to keep client information in Canada. If a provider stores or processes it outside Canada, we will tell the client where, and the information may then be subject to the laws of that place, including access by its authorities. Where a client is subject to Quebec’s privacy law or to the laws of another country, the services agreement will include any additional terms those laws require.',
@@ -252,8 +269,8 @@ const DOCS: Record<LegalDoc, Doc> = {
       { id: 'audit', title: 'Records and reviews', body: [
         'We keep records of the processing we do for each client. On reasonable notice, we will give a client the information it needs to confirm that we are meeting this agreement, and answer its reasonable questions about our safeguards.',
       ] },
-      { id: 'changes', title: 'Changes to this agreement', body: [
-        'We may update this page. A change applies to an existing client only once the client has been told about it, and never reduces the protection a client already has.',
+      { id: 'changes', title: 'Changes to this policy', body: [
+        'We may update this policy. The date at the top shows when it was last updated. A change to the processing terms applies to an existing client only once the client has been told about it, and never reduces the protection a client already has.',
       ] },
       { id: 'contact', title: 'Contact us', body: [CONTACT] },
     ],
@@ -283,46 +300,10 @@ const DOCS: Record<LegalDoc, Doc> = {
       { id: 'contact', title: 'Contact us', body: [CONTACT] },
     ],
   },
-  thirdparty: {
-    title: 'Third-party disclosure',
-    intro: 'The outside companies involved in running this website and our research, what (if anything) they receive about you, and our relationships with other firms.',
-    sections: [
-      { id: 'summary', title: 'In short', body: [
-        'We don’t sell, rent or trade personal information, and we don’t share it with anyone for their own marketing. A small number of service providers help us run the website. They receive personal information only where their service needs it, and only to provide that service to us.',
-      ] },
-      { id: 'providers', title: 'Service providers that may handle personal information', body: [
-        [
-          'Hosting: the company whose servers run this website and store its database, including inquiries sent through the contact form.',
-          'Email delivery: the service that delivers notifications of new inquiries to our team, and our replies to you. It handles your name, email address and message.',
-        ],
-        'Each provider is bound by contract to use the information only to provide its service to us, to keep it confidential and to protect it, as set out in our data processing agreement. Some providers may store or process information outside Canada.',
-      ] },
-      { id: 'research', title: 'Data providers for our own research', body: [
-        'Our internal research tools use market data from outside sources, such as Yahoo Finance and, optionally, Alpha Vantage for news. We only request market information from them, such as prices and company news. We never send them personal information about visitors or clients.',
-      ] },
-      { id: 'none', title: 'What we don’t use', body: [
-        'The website loads no outside fonts, analytics, advertising, social media widgets or embedded content. The share links on articles go to LinkedIn or X only if you click them.',
-      ] },
-      { id: 'legal', title: 'When the law requires it', body: [
-        'We may disclose information if the law requires it, for example in response to a court order or a lawful request from a regulator or the police, or where necessary to protect our rights, our visitors or the public. Where the law allows, we will tell you first.',
-      ] },
-      { id: 'business', title: 'If our business changes', body: [
-        'If SYNTRO merges with, or is acquired by, another organization, personal information may pass to it as part of the transaction. It would remain protected by our privacy policy, and we would tell you before it is used in any new way.',
-      ] },
-      { id: 'relationships', title: 'Our relationships with other firms', body: [
-        'SYNTRO is independent. We don’t receive payment, referral fees or other benefits for mentioning any company, security, product or service on this website, and a mention is not an endorsement or a recommendation. If that ever changes, we will disclose the relationship next to the mention.',
-        'Information that comes from third parties, such as market data, is believed to be reliable but is not guaranteed by us or by them, and may be delayed or contain errors.',
-      ] },
-      { id: 'changes', title: 'Changes to this page', body: [
-        'We will update this page when we add or replace a provider that handles personal information. The date at the top shows when it was last updated.',
-      ] },
-      { id: 'contact', title: 'Contact us', body: [CONTACT] },
-    ],
-  },
 };
 
-/** The policy pages (privacy, terms with data security and intellectual property, payments, data processing,
- *  cookies, third parties): one page per document, picked by route data. */
+/** The policy pages (privacy; terms, with intellectual property and third parties; payments; data security and
+ *  processing; cookies): one page per document, picked by route data. */
 @Component({
   selector: 'app-legal',
   imports: [RouterLink],
@@ -426,11 +407,10 @@ export class LegalComponent {
   ] as const;
   readonly contactLead: Record<LegalDoc, string> = {
     privacy: 'For questions about this policy, or to see, correct or delete your information, or withdraw your consent:',
-    terms: 'For questions about these terms, to ask permission to use our content, or to report a security concern or an infringement:',
+    terms: 'For questions about these terms or the providers we use, to ask permission to use our content, or to report an infringement:',
     payments: 'For questions about this policy, or to check that a payment request really comes from us:',
-    dpa: 'For questions about this agreement, or to ask for a signed copy for your services agreement:',
+    data: 'To report a security concern, for questions about this policy, or to ask for a signed data processing agreement:',
     cookies: 'For questions about what this website saves in your browser:',
-    thirdparty: 'For questions about the providers we use, or to ask for the current list:',
   };
   readonly updated = computed(() => new Date(`${UPDATED[this.doc()] ?? UPDATED.privacy}T12:00:00`)
     .toLocaleDateString('en-CA', { year: 'numeric', month: 'long', day: 'numeric' }));
@@ -449,6 +429,5 @@ export class LegalComponent {
 
 /** Paths of the documents, used by the routes, the footer and the links between them. */
 export const LINKS: Record<LegalDoc, string> = {
-  privacy: 'privacy-policy', terms: 'terms', payments: 'payment-policy', dpa: 'data-processing-agreement',
-  cookies: 'cookie-policy', thirdparty: 'third-party-disclosure',
+  privacy: 'privacy-policy', terms: 'terms', payments: 'payment-policy', data: 'data-policy', cookies: 'cookie-policy',
 };

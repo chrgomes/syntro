@@ -53,7 +53,7 @@ export const routes: Routes = [
   {
     path: 'terms',
     loadComponent: () => import('./pages/legal.component').then(m => m.LegalComponent),
-    data: { doc: 'terms', ...seo('Terms and conditions', 'The terms that apply when you use the SYNTRO Capital website, including data security and intellectual property.') },
+    data: { doc: 'terms', ...seo('Terms and conditions', 'The terms that apply when you use the SYNTRO Capital website, including intellectual property and the third parties involved.') },
   },
   {
     path: 'payment-policy',
@@ -61,22 +61,20 @@ export const routes: Routes = [
     data: { doc: 'payments', ...seo('Payment policy', 'How payments to SYNTRO Capital work, and how to protect yourself from payment fraud.') },
   },
   {
-    path: 'data-processing-agreement',
+    path: 'data-policy',
     loadComponent: () => import('./pages/legal.component').then(m => m.LegalComponent),
-    data: { doc: 'dpa', ...seo('Data processing agreement', 'The terms under which SYNTRO Capital processes personal information for clients, and what it requires of its service providers.') },
+    data: { doc: 'data', ...seo('Data policy', 'How SYNTRO Capital protects information, and the terms under which it processes personal information for clients.') },
   },
   {
     path: 'cookie-policy',
     loadComponent: () => import('./pages/legal.component').then(m => m.LegalComponent),
     data: { doc: 'cookies', ...seo('Cookies and consent', 'What the SYNTRO Capital website saves in your browser, why, and your choices.') },
   },
-  {
-    path: 'third-party-disclosure',
-    loadComponent: () => import('./pages/legal.component').then(m => m.LegalComponent),
-    data: { doc: 'thirdparty', ...seo('Third-party disclosure', 'The outside companies involved in running the SYNTRO Capital website, what they receive, and our relationships with other firms.') },
-  },
-  { path: 'data-security', redirectTo: () => inject(Router).createUrlTree(['/terms'], { fragment: 'data-security' }) },   // now part of the terms
-  { path: 'intellectual-property', redirectTo: () => inject(Router).createUrlTree(['/terms'], { fragment: 'ip' }) },   // now part of the terms
+  // Old addresses of documents that are now sections of others.
+  { path: 'data-security', redirectTo: () => inject(Router).createUrlTree(['/data-policy'], { fragment: 'data-security' }) },
+  { path: 'data-processing-agreement', redirectTo: () => inject(Router).createUrlTree(['/data-policy'], { fragment: 'processing' }) },
+  { path: 'third-party-disclosure', redirectTo: () => inject(Router).createUrlTree(['/terms'], { fragment: 'third-parties' }) },
+  { path: 'intellectual-property', redirectTo: () => inject(Router).createUrlTree(['/terms'], { fragment: 'ip' }) },
   { path: 'admin', loadChildren: () => import('./admin/admin.routes').then(m => m.ADMIN_ROUTES) },
   {
     path: '**',
