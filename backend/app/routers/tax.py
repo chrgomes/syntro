@@ -6,7 +6,6 @@ Capital gains report for Canadian taxes, across the tracked portfolios marked ta
 """
 from __future__ import annotations
 
-import csv
 import io
 from datetime import date
 
@@ -21,6 +20,7 @@ from ..models import Portfolio
 from ..portfolio import service, tax
 from ..portfolio.engine import LedgerError
 from ..security import require_admin
+from ..utils import SafeCsvWriter
 
 router = APIRouter(prefix="/api/admin/tax-report", tags=["admin: portfolios"], dependencies=[Depends(require_admin)])
 
@@ -53,7 +53,7 @@ def report(year: int = Query(default_factory=lambda: date.today().year, ge=1990,
 def export(year: int = Query(ge=1990, le=2100), db: Session = Depends(get_db)):
     r = _report(db, year)
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = SafeCsvWriter(buf)
     w.writerow(["Date sold", "Stock", "Shares", "Currency", "Price", "USD/CAD", "Proceeds (CAD)",
                 "Outlays and expenses (CAD)", "Adjusted cost base (CAD)", "Gain or loss (CAD)",
                 "Superficial loss denied (CAD)", "Gain or loss to report (CAD)", "Portfolio"])

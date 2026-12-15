@@ -6,7 +6,6 @@ The trade journal across portfolios. Admin sign-in required.
 """
 from __future__ import annotations
 
-import csv
 import io
 
 from fastapi import APIRouter, Depends, Query
@@ -17,6 +16,7 @@ from ..db import get_db
 from ..marketdata import market_data
 from ..portfolio import service
 from ..security import require_admin
+from ..utils import SafeCsvWriter
 
 router = APIRouter(prefix="/api/admin/journal", tags=["admin: journal"], dependencies=[Depends(require_admin)])
 
@@ -34,7 +34,7 @@ def _num(v, fmt: str = "{:.2f}") -> str:
 def export(portfolio_id: int | None = Query(default=None), db: Session = Depends(get_db)):
     data = service.journal(db, market_data(db), portfolio_id)
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = SafeCsvWriter(buf)
     w.writerow(["Portfolio", "Stock", "Opened", "Closed", "Days", "Setup", "Confidence", "Entry price", "Shares",
                 "Cost", "Gain", "Currency", "Return %", "Risk", "R", "Plan", "Score at entry", "Forecast at entry",
                 "Reason", "Lesson"])

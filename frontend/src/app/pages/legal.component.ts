@@ -206,19 +206,20 @@ const DOCS: Record<LegalDoc, Doc> = {
           'IP addresses are stored only as a one-way, keyed hash, never the address itself.',
           'The secrets behind two-factor sign-in are kept encrypted, and recovery and password-reset codes are stored only as hashes.',
           'Each security job, such as signing sessions or encrypting secrets, uses its own key, so one key on its own can’t unlock the others.',
+          'The website’s own database account can read and save records, but can’t change or remove the database’s structure.',
           'Personal information is deleted when we no longer need it, as described in our privacy policy.',
         ],
       ] },
       { id: 'access', title: 'Access and monitoring', body: [
         [
           'Only authorized SYNTRO personnel can reach stored information, through protected administrator accounts.',
-          'Administrator sign-in can require a second step with a code from an authenticator app, and passwords must be long. Passwords are stored only in a strongly hashed form, never as written.',
+          'Administrator sign-in requires a second step with a code from an authenticator app, and passwords must be long. Passwords are stored only in a strongly hashed form, never as written.',
           'Repeated wrong passwords lock the account for a while, and sign-in attempts are rate-limited.',
           'Sessions end when someone signs out, and automatically after a period without use.',
           'A new device signing in, a locked account, or a change to sign-in settings triggers an email alert.',
           'Sign-ins, failed attempts, changes to account settings, imports and deletions are written to an audit log that authorized personnel review, kept for a year.',
         ],
-        'The website also tells browsers to block content from unexpected places, not to show our pages inside other websites, and not to give pages access to the camera, microphone or location. Oversized requests are refused, the contact form is protected against automated spam, and the software we depend on is kept up to date and checked for known vulnerabilities. Service providers that handle personal information for us must protect it to a comparable standard, under written contract.',
+        'The website also tells browsers to block content from unexpected places, not to show our pages inside other websites, and not to give pages access to the camera, microphone or location. Oversized requests are refused, repeated attempts to sign in or send the contact form are slowed down, the contact form is protected against automated spam, and the software we depend on is kept up to date and checked for known vulnerabilities. Service providers that handle personal information for us must protect it to a comparable standard, under written contract.',
       ] },
       { id: 'incidents', title: 'Security incidents', body: [
         'If we learn of unauthorized access to personal information, we act at once to contain it, find out what happened and prevent it happening again. If a breach creates a real risk of significant harm, we notify the people affected and the Office of the Privacy Commissioner of Canada, as the law requires, and keep a record of every breach.',

@@ -1,5 +1,5 @@
 """Lockout, sessions (sign-out, idle timeout, ending one), per-job keys and changing SECRET_KEY, password
-hash upgrades, the audit log, response headers and request size limits."""
+hash upgrades, the audit log, required two-factor, safe CSV exports, response headers and request size limits."""
 import dataclasses
 import os
 import subprocess
@@ -67,7 +67,7 @@ def with_settings(monkeypatch, **changes):
     """The same settings with a few changed, everywhere that reads them."""
     from app import config
     new = dataclasses.replace(config.settings, **changes)
-    for mod in ("app.config", "app.keys", "app.security", "app.signin", "app.main", "app.audit"):
+    for mod in ("app.config", "app.keys", "app.security", "app.signin", "app.main", "app.audit", "app.routers.account"):
         monkeypatch.setattr(sys.modules[mod], "settings", new)
     return new
 
@@ -363,3 +363,76 @@ def test_oversized_requests_are_refused(client):
     r = client.post(f"{A}/portfolios/{pid}/import/preview", headers=h, data={"options": "{}"},
                     files={"file": ("big.csv", two_mb.encode(), "text/csv")})
     assert r.status_code != 413, r.text                # an import may be up to 5 MB
+
+
+# ---------- two-factor required ----------
+def test_required_two_factor_opens_only_account_until_it_is_on(client, notices, monkeypatch):
+    with_settings(monkeypatch, require_2fa=True)
+    monkeypatch.setattr(tf.time, "time", lambda: 1_800_000_000.0)
+    r = login(client)
+    assert r.json()["setup_2fa"] is True
+    h = auth(r.json()["access_token"])
+    blocked = client.get(f"{A}/inquiries", headers=h)
+    assert blocked.status_code == 403 and blocked.headers["x-syntro-setup"] == "2fa"
+    assert client.get(f"{A}/portfolios", headers=h).status_code == 403
+    assert client.get(f"{A}/me", headers=h).status_code == 200
+    acc = client.get(f"{A}/account", headers=h).json()
+    assert acc["twoFactorRequired"] is True and acc["twoFactor"] is False
+    secret = client.post(f"{A}/account/2fa/setup", headers=h, json={"password": PASSWORD}).json()["secret"]
+    r = client.post(f"{A}/account/2fa/enable", headers=h, json={"code": tf.code_at(secret, tf.current_step())})
+    assert r.status_code == 200 and "setup_2fa" not in r.json()
+    h = auth(r.json()["access_token"])
+    assert client.get(f"{A}/inquiries", headers=h).status_code == 200
+    r = client.post(f"{A}/account/2fa/disable", headers=h,
+                    json={"password": PASSWORD, "code": r.json()["recoveryCodes"][0]})
+    assert r.status_code == 409 and user().totp_secret                  # required: it stays on
+
+
+def test_two_factor_is_optional_unless_required(client):
+    r = login(client)
+    assert "setup_2fa" not in r.json()
+    assert client.get(f"{A}/inquiries", headers=auth(r.json()["access_token"])).status_code == 200
+
+
+# ---------- CSV exports ----------
+def test_exported_cells_cannot_run_as_formulas(client):
+    from app.utils import safe_cell
+    for bad in ("=HYPERLINK(\"x\")", "+1+1", "-2+3", "@SUM(A1)", "\t=1", "\r=1"):
+        assert safe_cell(bad) == "'" + bad
+    for fine in ("-12.50", "+3", "Hello", "", 42, None):
+        assert safe_cell(fine) == fine
+    h = signed_in(client)
+    with SessionLocal() as db:
+        from app.models import Inquiry
+        db.add(Inquiry(full_name="=cmd|' /C calc'!A0", organization="Org", email="a@b.example", category="general",
+                       subject="\t=1+1", message="Hi", consent_at=now()))
+        db.commit()
+    body = client.get(f"{A}/inquiries/export.csv", headers=h).text
+    assert "'=cmd|" in body and "'\t=1+1" in body
+
+
+# ---------- settings ----------
+def test_settings_file_readable_by_others_is_flagged(tmp_path):
+    from app.config import env_file_too_open
+    f = tmp_path / ".env"
+    f.write_text("SECRET_KEY=x\n")
+    f.chmod(0o644)
+    assert env_file_too_open(f) is (os.name == "posix")
+    f.chmod(0o600)
+    assert env_file_too_open(f) is False
+    assert env_file_too_open(tmp_path / "missing") is False
+
+
+def test_production_defaults_are_strict():
+    env = {**os.environ, "APP_ENV": "production", "SECRET_KEY": "k" * 20 + "abcdefghijklmnop",
+           "SYNTRO_ENV_FILE": "/nonexistent"}
+    env.pop("AUTO_CREATE_TABLES", None)
+    env.pop("REQUIRE_2FA", None)
+    out = subprocess.run([sys.executable, "-c", "from app.config import settings as s; print(s.auto_create_tables, s.require_2fa)"],
+                         env=env, capture_output=True, text=True, cwd=Path(__file__).resolve().parent.parent)
+    assert out.stdout.split() == ["False", "True"], out.stderr
+
+
+def test_only_one_set_of_api_docs(client):
+    assert client.get("/redoc").status_code == 404
+    assert client.get("/docs/oauth2-redirect").status_code == 404

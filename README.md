@@ -22,7 +22,7 @@ syntro-app/
 │   ├── migrations/     Alembic migrations (0001 = baseline schema, then one file per change)
 │   ├── .env.example    local settings (copy to backend/.env)
 │   └── tests/          API, predictor and migration tests
-├── frontend/           Angular 19 (standalone components, signals)
+├── frontend/           Angular 20 (standalone components, signals)
 │   ├── public/brand/   logo marks (white, black) and icons
 │   └── src/app/
 │       ├── pages/          the 7 public pages + article detail + 404
@@ -43,7 +43,7 @@ This is the main way to run SYNTRO. Everything stays on your machine: the API li
 | Tool | Windows | macOS |
 | --- | --- | --- |
 | Python 3.11+ | python.org installer (tick "Add to PATH") | `brew install python@3.12` |
-| Node 20+ | nodejs.org LTS installer | `brew install node@20` |
+| Node 22 (or 20.19+) | nodejs.org LTS installer | `brew install node@22` |
 | MySQL 8 | MySQL Installer → "Server only" | `brew install mysql && brew services start mysql` |
 
 ### 2. Create the database (once)
@@ -54,11 +54,21 @@ mysql -u root -p
 
 ```sql
 CREATE DATABASE syntro CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+-- the API: reads and writes rows, can't change or drop tables
 CREATE USER 'syntro'@'localhost' IDENTIFIED BY 'choose-a-strong-password';
-GRANT ALL PRIVILEGES ON syntro.* TO 'syntro'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON syntro.* TO 'syntro'@'localhost';
+-- migrations and backups only (alembic, mysqldump): may change tables
+CREATE USER 'syntro_migrate'@'localhost' IDENTIFIED BY 'choose-another-strong-password';
+GRANT ALL PRIVILEGES ON syntro.* TO 'syntro_migrate'@'localhost';
 FLUSH PRIVILEGES;
 EXIT;
 ```
+
+**Database users.** The API runs as `syntro`, which can only read and write rows, so a flaw in the API can't
+drop or change tables. Alembic uses `syntro_migrate` from `MIGRATION_DATABASE_URL` in `backend/.env`. Set up
+before this split? Run the same `CREATE USER 'syntro_migrate'` and `GRANT ALL` lines, then narrow the old user
+with `REVOKE ALL PRIVILEGES ON syntro.* FROM 'syntro'@'localhost';` and the `GRANT SELECT, INSERT, UPDATE,
+DELETE` line above.
 
 ### 3. Set up the backend (once)
 
@@ -70,8 +80,13 @@ pip install -r requirements.txt
 copy .env.example .env             # Windows (macOS: cp .env.example .env)
 ```
 
-Edit `backend/.env`: put your MySQL password in `DATABASE_URL`, generate a `SECRET_KEY`,
-and set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12+ characters). `backend/.env` is git-ignored.
+Edit `backend/.env`: put the two MySQL passwords in `DATABASE_URL` and `MIGRATION_DATABASE_URL`, generate a
+`SECRET_KEY`, and set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12+ characters). `backend/.env` is git-ignored. It
+holds the secrets, so on macOS and Linux make it readable by you alone (the API warns at start-up if it isn't):
+
+```bash
+chmod 600 .env
+```
 
 ```bash
 alembic upgrade head               # creates the tables
@@ -138,6 +153,11 @@ python -m app.manage unlock                 # lift a lock after too many wrong p
 ```
 
 Sign-in attempts and codes are also rate-limited per address (10 tries per 15 minutes); reset emails to 5 an hour.
+On a server, nginx limits them again (see "Before going live"), since the API's counts reset when it restarts.
+
+**Two-factor required**: with `APP_ENV=production` (or `REQUIRE_2FA=true`), only Account is open until two-factor
+sign-in is on, and it can't be turned off from the admin. Lost the phone and the recovery codes? Use
+`python -m app.manage disable-2fa` on the server, sign in, and set it up again.
 
 ### Changing SECRET_KEY
 
@@ -166,7 +186,7 @@ Review each generated file before running it. `pytest` checks that migrations an
 ### Backups
 
 ```bash
-mysqldump -u syntro -p --single-transaction syntro > syntro-backup.sql
+mysqldump -u syntro_migrate -p --single-transaction --no-tablespaces syntro > syntro-backup.sql
 ```
 
 ### Tests
@@ -185,7 +205,9 @@ docker compose up -d --build
 docker compose exec api python -m app.seed --samples    # samples are unpublished drafts
 ```
 
-Open http://localhost:8080 for the site and http://localhost:8080/admin for the admin area.
+Open http://localhost:8080 for the site and http://localhost:8080/admin for the admin area. It runs as production,
+so the admin asks you to turn on two-factor sign-in first. This setup creates tables at start-up, so its single
+database user keeps full rights on the database; the split into two users above applies to the setup without Docker.
 
 ## What is implemented
 
@@ -563,14 +585,18 @@ Start with the installable web app; wrapping it for the stores can come later wi
 ## Before going live
 
 - Set `APP_ENV=production` and a strong `SECRET_KEY` (32+ random characters; the API refuses to start
-  otherwise); serve over HTTPS. Behind nginx, set `TRUST_PROXY=true` so the API sees the real address and
-  sends `Strict-Transport-Security` on HTTPS.
+  otherwise). Production also requires two-factor sign-in (`REQUIRE_2FA`) and doesn't create tables at start-up.
+- Serve it over HTTPS with nginx: `deploy/nginx/syntro.conf` (steps at its top) redirects http to https, allows
+  TLS 1.2 and 1.3 only, sends the security headers and HSTS on every page, and rate-limits sign-in, password
+  reset and the contact form. Run the API on the same server (`uvicorn app.main:app --host 127.0.0.1 --port 8000`)
+  with `TRUST_PROXY=true`, so it sees the real address. Then check the result at ssllabs.com/ssltest.
+- Use the two database users from "Create the database": the API's can't change tables.
 - Replace or delete the sample articles (marked "Sample" in the admin list).
 - Add real corporate details in Site settings only once confirmed.
 - Publish a privacy policy page and link it from the contact consent text.
 - Have legal and regulatory disclosures reviewed by counsel.
-- The rate limiter is in-memory: with more than one API instance, move it to Redis.
-- Set `AUTO_CREATE_TABLES=false` and manage tables with Alembic (`alembic upgrade head`).
+- The API's rate limiter is in-memory (nginx's limits back it up): with more than one API instance, move it to Redis.
+- Manage tables with Alembic (`alembic upgrade head`); `AUTO_CREATE_TABLES` is off in production.
 
 ## API overview
 

@@ -158,10 +158,23 @@ def session_open(s: AdminSession | None) -> bool:
     return bool(s and not s.ended_at and s.expires_at > now() and not is_idle(s))
 
 
-def session_reply(token: str, s: AdminSession) -> dict:
-    return {"access_token": token, "token_type": "bearer",
-            "expires_in": max(0, int((s.expires_at - now()).total_seconds())),
-            "idle_timeout": settings.idle_timeout_minutes * 60}
+def needs_two_factor(user: AdminUser) -> bool:
+    """Two-factor sign-in is required (REQUIRE_2FA) and this account hasn't turned it on yet."""
+    return settings.require_2fa and not user.totp_secret
+
+
+# Open while two-factor is required but still off: enough to turn it on (Account), and to sign out.
+SETUP_2FA_PATHS = ("/api/admin/account", "/api/admin/me", "/api/admin/logout")
+SETUP_HEADER = "X-Syntro-Setup"
+
+
+def session_reply(token: str, s: AdminSession, user: AdminUser) -> dict:
+    reply = {"access_token": token, "token_type": "bearer",
+             "expires_in": max(0, int((s.expires_at - now()).total_seconds())),
+             "idle_timeout": settings.idle_timeout_minutes * 60}
+    if needs_two_factor(user):
+        reply["setup_2fa"] = True
+    return reply
 
 
 def _unauthorized(reason: str = "") -> HTTPException:
@@ -193,6 +206,10 @@ def require_admin(
         s.last_seen_at = now()
         db.commit()
     request.state.admin_id, request.state.session_id = user.id, s.id
+    path = request.url.path
+    if needs_two_factor(user) and not any(path == p or path.startswith(p + "/") for p in SETUP_2FA_PATHS):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Turn on two-factor sign-in (Account) to open the rest of the admin.",
+                            {SETUP_HEADER: "2fa"})
     return user
 
 

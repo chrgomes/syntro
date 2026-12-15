@@ -3,7 +3,9 @@
 For running on your own computer, the same variables can live in `backend/.env`;
 it is read at start-up, and real environment variables still win.
 """
+import logging
 import os
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -23,7 +25,16 @@ def _load_env_file(path: Path) -> None:
         os.environ.setdefault(key, value)
 
 
-_load_env_file(Path(os.getenv("SYNTRO_ENV_FILE", Path(__file__).resolve().parent.parent / ".env")))
+ENV_FILE = Path(os.getenv("SYNTRO_ENV_FILE", Path(__file__).resolve().parent.parent / ".env"))
+_load_env_file(ENV_FILE)
+
+
+def env_file_too_open(path: Path = ENV_FILE) -> bool:
+    """True when other users on this computer can read the settings file (it holds the secrets)."""
+    try:
+        return os.name == "posix" and bool(path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO))
+    except OSError:
+        return False
 
 
 def _bool(name: str, default: bool = False) -> bool:
@@ -38,11 +49,14 @@ def _list(name: str, default: str) -> list[str]:
 class Settings:
     env: str = os.getenv("APP_ENV", "development")
     database_url: str = os.getenv("DATABASE_URL", "sqlite:///./syntro.db")
+    # Alembic only: a database user that may change tables. Empty: DATABASE_URL (see README, "Database users")
+    migration_database_url: str = os.getenv("MIGRATION_DATABASE_URL", "")
     secret_key: str = os.getenv("SECRET_KEY", "dev-only-change-me")
     # Earlier SECRET_KEYs, newest first, while changing to a new one (see README, "Changing SECRET_KEY")
     previous_secret_keys: list[str] = field(default_factory=lambda: _list("SECRET_KEY_PREVIOUS", ""))
     cors_origins: list[str] = field(default_factory=lambda: _list("CORS_ORIGINS", "http://localhost:4200"))
-    auto_create_tables: bool = _bool("AUTO_CREATE_TABLES", True)
+    # Off in production: tables come from Alembic there, and the API's database user can't create them
+    auto_create_tables: bool = _bool("AUTO_CREATE_TABLES", os.getenv("APP_ENV", "development") != "production")
     trust_proxy: bool = _bool("TRUST_PROXY", False)
 
     # Admin bootstrap (used by `python -m app.seed`)
@@ -54,6 +68,8 @@ class Settings:
     # Wrong passwords in a row before the account locks for a while (each further lock lasts twice as long)
     lockout_after: int = max(3, int(os.getenv("LOCKOUT_AFTER", "10")))
     lockout_minutes: int = max(1, int(os.getenv("LOCKOUT_MINUTES", "15")))
+    # Admin pages stay closed until two-factor sign-in is on (only Account, to turn it on, is open). On in production.
+    require_2fa: bool = _bool("REQUIRE_2FA", os.getenv("APP_ENV", "development") == "production")
     # Requests larger than this are refused before they're read (uploads have their own, higher limits)
     max_body_bytes: int = int(os.getenv("MAX_BODY_BYTES", str(1024 * 1024)))
     audit_keep_days: int = max(30, int(os.getenv("AUDIT_KEEP_DAYS", "365")))
@@ -102,3 +118,8 @@ if settings.is_production:
     if len(settings.secret_key) < MIN_SECRET_LENGTH or len(set(settings.secret_key)) < 10:
         raise RuntimeError(f"SECRET_KEY must be at least {MIN_SECRET_LENGTH} random characters in production. Make one "
                            "with: python -c \"import secrets; print(secrets.token_urlsafe(48))\"")
+
+if env_file_too_open():
+    logging.getLogger(__name__).warning(
+        "%s can be read by other users on this computer, and it holds the secrets. Fix it with: chmod 600 %s",
+        ENV_FILE, ENV_FILE)

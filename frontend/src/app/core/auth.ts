@@ -1,13 +1,14 @@
 import { HttpClient, HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { DestroyRef, Injectable, NgZone, computed, inject, signal } from '@angular/core';
-import { CanActivateFn, Router } from '@angular/router';
+import { CanActivateChildFn, CanActivateFn, Router } from '@angular/router';
 import { Observable, catchError, map, throwError } from 'rxjs';
 
 const KEY = 'syntro_admin_session';
 const DEVICE_KEY = 'syntro_device';
-interface Session { token: string; expires: number; idle: number; }
+interface Session { token: string; expires: number; idle: number; setup2fa?: boolean; }
 export interface TokenReply {
   access_token?: string; expires_in?: number; idle_timeout?: number; mfa_required?: boolean; mfa_token?: string;
+  setup_2fa?: boolean;
 }
 export type LoginStep = 'done' | { mfaToken: string };
 /** Reached before signing in (no token added, and a 401 there isn't a lost session), or sent with the token by hand. */
@@ -29,6 +30,8 @@ export class AuthService {
   private session = signal<Session | null>(this.read());
   private lastInput = Date.now();
   readonly loggedIn = computed(() => { const s = this.session(); return !!s && s.expires > Date.now(); });
+  /** Two-factor sign-in is required and still off: only Account is open until it's turned on. */
+  readonly needsTwoFactor = computed(() => !!this.session()?.setup2fa);
 
   constructor() {
     const zone = inject(NgZone);
@@ -65,11 +68,23 @@ export class AuthService {
 
   /** Keeps a new session token (after changing the password, which ends the old one). */
   store(r: TokenReply): 'done' {
-    const s = { token: r.access_token!, expires: Date.now() + (r.expires_in ?? 0) * 1000, idle: (r.idle_timeout ?? 0) * 1000 };
+    const s: Session = { token: r.access_token!, expires: Date.now() + (r.expires_in ?? 0) * 1000,
+                         idle: (r.idle_timeout ?? 0) * 1000, setup2fa: !!r.setup_2fa };
     try { sessionStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage unavailable */ }
     this.lastInput = Date.now();
     this.session.set(s);
     return 'done';
+  }
+
+  /** The server says two-factor must be turned on first (the session predates the rule): go to Account. */
+  requireTwoFactor() {
+    const s = this.session();
+    if (s && !s.setup2fa) {
+      const next = { ...s, setup2fa: true };
+      try { sessionStorage.setItem(KEY, JSON.stringify(next)); } catch { /* storage unavailable */ }
+      this.session.set(next);
+    }
+    if (!this.router.url.startsWith('/admin/account')) this.router.navigateByUrl('/admin/account');
   }
 
   /**
@@ -121,6 +136,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   return next(req.clone({ setHeaders: headers })).pipe(
     catchError((err: HttpErrorResponse) => {
       if (err.status === 401) auth.logout(true, err.headers?.get('X-Session-Ended') || 'ended');
+      else if (err.status === 403 && err.headers?.get('X-Syntro-Setup') === '2fa') auth.requireTwoFactor();
       return throwError(() => err);
     }),
   );
@@ -129,4 +145,10 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
 export const authGuard: CanActivateFn = () => {
   const auth = inject(AuthService);
   return auth.loggedIn() ? true : inject(Router).parseUrl('/admin/login');
+};
+
+/** While two-factor is required but off, every admin page but Account sends you there. */
+export const twoFactorGuard: CanActivateChildFn = (_route, state) => {
+  const auth = inject(AuthService);
+  return !auth.needsTwoFactor() || state.url.startsWith('/admin/account') ? true : inject(Router).parseUrl('/admin/account');
 };

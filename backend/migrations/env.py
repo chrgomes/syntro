@@ -13,7 +13,8 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # DATABASE_URL from the environment or backend/.env; "%" must be doubled for configparser.
-config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
+# Migrations change tables, so they may use a database user with more rights than the API's
+config.set_main_option("sqlalchemy.url", (settings.migration_database_url or settings.database_url).replace("%", "%%"))
 target_metadata = Base.metadata
 
 

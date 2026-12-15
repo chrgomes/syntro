@@ -1,5 +1,4 @@
 """Admin API: inquiry management and the CMS (articles, leadership, site settings)."""
-import csv
 import io
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
@@ -14,7 +13,7 @@ from ..schemas import (ArticleAdminOut, ArticleIn, InquiryOut, InquiryUpdate, Le
 from ..security import (check_password, create_mfa_token, current_session_id, device_hash, hash_password, needs_rehash,
                         require_admin)
 from ..spam import client_ip, login_limiter
-from ..utils import escape_like, slugify, unique_article_slug
+from ..utils import SafeCsvWriter, escape_like, slugify, unique_article_slug
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 auth = [Depends(require_admin)]
@@ -91,13 +90,11 @@ def list_inquiries(
 @router.get("/inquiries/export.csv", dependencies=auth)
 def export_inquiries(status_: str | None = Query(default=None, alias="status"), db: Session = Depends(get_db)):
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = SafeCsvWriter(buf)
     w.writerow(["id", "received", "name", "organization", "email", "category", "subject", "status", "message"])
     for i in db.scalars(_inquiry_query(status_, None).order_by(Inquiry.created_at.desc())):
-        # Prefix cells that spreadsheets would treat as formulas.
-        row = [i.id, i.created_at.isoformat(), i.full_name, i.organization, i.email, i.category, i.subject, i.status,
-               i.message]
-        w.writerow([("'" + c) if isinstance(c, str) and c[:1] in "=+-@" else c for c in row])
+        w.writerow([i.id, i.created_at.isoformat(), i.full_name, i.organization, i.email, i.category, i.subject,
+                    i.status, i.message])
     return Response(buf.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="inquiries.csv"'})
 

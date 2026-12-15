@@ -29,6 +29,8 @@ app = FastAPI(
     lifespan=lifespan,
     docs_url=None if settings.is_production else "/api/docs",
     openapi_url=None if settings.is_production else "/api/openapi.json",
+    redoc_url=None,                             # one set of API docs, under /api
+    swagger_ui_oauth2_redirect_url=None,
     max_body_size=settings.max_body_bytes,      # uploads raise it on their own routes
 )
 
