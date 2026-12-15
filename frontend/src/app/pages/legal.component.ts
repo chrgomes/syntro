@@ -6,7 +6,7 @@ import { ApiService } from '../core/api.service';
 import { SiteSettings } from '../core/models';
 import { ThemeService } from '../core/theme.service';
 
-export type LegalDoc = 'privacy' | 'terms' | 'payments' | 'dpa' | 'cookies' | 'thirdparty' | 'security' | 'ip';
+export type LegalDoc = 'privacy' | 'terms' | 'payments' | 'dpa' | 'cookies' | 'thirdparty';
 
 /** A paragraph, or a list when it is an array. */
 type Block = string | string[];
@@ -14,8 +14,8 @@ interface Section { id: string; title: string; body: Block[]; }
 interface Doc { title: string; intro: string; sections: Section[]; }
 
 const UPDATED: Record<LegalDoc, string> = {
-  privacy: '2026-12-14', terms: '2026-12-14', payments: '2026-12-12', dpa: '2026-12-14', cookies: '2026-12-14',
-  thirdparty: '2026-12-14', security: '2026-12-14', ip: '2026-12-14',
+  privacy: '2026-12-14', terms: '2026-12-15', payments: '2026-12-12', dpa: '2026-12-15', cookies: '2026-12-14',
+  thirdparty: '2026-12-14',
 };
 const CONTACT = '{contact}';      // replaced with the contact details from the site settings
 const STORAGE = '{storage}';      // the table of what the website saves in the browser
@@ -78,10 +78,10 @@ const DOCS: Record<LegalDoc, Doc> = {
   },
   terms: {
     title: 'Terms and conditions',
-    intro: 'The terms that apply when you use this website. By using it, you agree to them; if you don’t agree, please don’t use the website.',
+    intro: 'The terms that apply when you use this website, including how we protect information and who owns its content. By using it, you agree to them; if you don’t agree, please don’t use the website.',
     sections: [
       { id: 'about', title: 'About these terms', body: [
-        'These terms apply to the website operated by SYNTRO Capital (“SYNTRO”, “we”, “us”). Our privacy policy, payment policy, cookies and consent page, and intellectual property page also apply and form part of these terms.',
+        'These terms apply to the website operated by SYNTRO Capital (“SYNTRO”, “we”, “us”). Our privacy policy, payment policy, and cookies and consent page also apply and form part of these terms. These terms include how we protect information and how we handle intellectual property.',
       ] },
       { id: 'information', title: 'Information only, not advice or an offer', body: [
         'Everything on this website is general information. It is not investment, financial, legal, tax or accounting advice, and it does not take into account anyone’s objectives, financial situation or needs.',
@@ -91,8 +91,30 @@ const DOCS: Record<LegalDoc, Doc> = {
       { id: 'reliance', title: 'No reliance', body: [
         'We work to keep the website accurate and up to date, but we don’t guarantee that it is complete, current or free of errors. You should not rely on it when making investment decisions, and you should get advice from a qualified professional who knows your circumstances.',
       ] },
-      { id: 'ip', title: 'Our content', body: [
-        'The website and its content, including text, graphics, the SYNTRO name and logo, are owned by SYNTRO or used with permission and are protected by copyright and trademark law. You may view and print pages for your own, non-commercial use. You may not copy, republish, sell or modify our content, or use our name or logo, without our written permission. Our intellectual property page sets out what you may do and how to ask.',
+      { id: 'ip', title: 'Intellectual property', body: [
+        'The content of this website, including its text, articles, research, graphics, design, software and the selection and arrangement of its content, is owned by SYNTRO or licensed to us, and is protected by Canadian and international copyright law.',
+        'Some content, such as market data and company names and logos, belongs to others and is used with permission or as the law allows. It remains their property and is subject to their own terms. Third-party names and trademarks are used only to identify their owners and don’t imply any relationship with or endorsement by them.',
+      ] },
+      { id: 'marks', title: 'Our name and logo', body: [
+        'SYNTRO, SYNTRO Capital and the SYNTRO logo are trademarks of SYNTRO Capital. You may not use them, or anything confusingly similar, in a way that suggests a connection with us or our endorsement, including in domain names, social media accounts, advertising or investment materials, without our written permission.',
+      ] },
+      { id: 'content-use', title: 'How you may use our content', body: [
+        'You may view, download and print pages for your own personal, non-commercial use, and share links to them. You may quote short passages of an article with credit to SYNTRO Capital and a link to the original, where the law allows (for example, for research, criticism, review or news reporting).',
+        'Without our written permission, you may not:',
+        [
+          'copy, republish, sell, license or distribute our content, in whole or in substantial part;',
+          'change our content, or present it as your own or as someone else’s;',
+          'collect content from the website by automated means, or use it to train or build software, models or databases;',
+          'remove or hide any copyright, trademark or other notice.',
+        ],
+        'To ask permission to republish an article, use our name or logo, or license our content, contact us with a description of what you would like to use and how.',
+      ] },
+      { id: 'submissions', title: 'What you send us', body: [
+        'You keep ownership of anything you send us. If you send ideas, suggestions or feedback about our website or services, you agree that we may use them without any obligation to you. Please don’t send us confidential or proprietary information through the contact form unless we have agreed to receive it.',
+      ] },
+      { id: 'infringement', title: 'Reporting an infringement', body: [
+        'If you believe content on this website infringes your copyright or other rights, contact us with: the work you believe is infringed; where it appears on our website; your contact details; and a statement that you believe in good faith the use isn’t authorized. We will review it promptly and remove or correct content where appropriate.',
+        'If you believe someone is using SYNTRO’s name, logo or content without permission, or impersonating us, please tell us.',
       ] },
       { id: 'use', title: 'Acceptable use', body: [
         'You agree not to:',
@@ -102,6 +124,34 @@ const DOCS: Record<LegalDoc, Doc> = {
           'collect content or data from the website by automated means (scraping) without our permission;',
           'send spam, harmful code or abusive messages through the contact form.',
         ],
+      ] },
+      { id: 'data-security', title: 'Data security', body: [
+        'We collect as little personal information as we can, keep it only as long as we need it, and protect what we keep with safeguards suited to its sensitivity. We review them as our systems and business change.',
+        [
+          'The website is served only over encrypted connections (HTTPS), and browsers are told to use encryption on every visit, so what you send through the contact form is encrypted on its way to us.',
+          'IP addresses are stored only as a one-way, keyed hash, never the address itself.',
+          'The secrets behind two-factor sign-in are kept encrypted, and recovery and password-reset codes are stored only as hashes.',
+          'Each security job, such as signing sessions or encrypting secrets, uses its own key, so one key on its own can’t unlock the others.',
+          'Personal information is deleted when we no longer need it, as described in our privacy policy.',
+        ],
+      ] },
+      { id: 'access', title: 'Access and monitoring', body: [
+        [
+          'Only authorized SYNTRO personnel can reach stored information, through protected administrator accounts.',
+          'Administrator sign-in can require a second step with a code from an authenticator app, and passwords must be long. Passwords are stored only in a strongly hashed form, never as written.',
+          'Repeated wrong passwords lock the account for a while, and sign-in attempts are rate-limited.',
+          'Sessions end when someone signs out, and automatically after a period without use.',
+          'A new device signing in, a locked account, or a change to sign-in settings triggers an email alert.',
+          'Sign-ins, failed attempts, changes to account settings, imports and deletions are written to an audit log that authorized personnel review, kept for a year.',
+        ],
+        'The website also tells browsers to block content from unexpected places, not to show our pages inside other websites, and not to give pages access to the camera, microphone or location. Oversized requests are refused, the contact form is protected against automated spam, and the software we depend on is kept up to date and checked for known vulnerabilities. Service providers that handle personal information for us must protect it to a comparable standard, under written contract.',
+      ] },
+      { id: 'incidents', title: 'Security incidents', body: [
+        'If we learn of unauthorized access to personal information, we act at once to contain it, find out what happened and prevent it happening again. If a breach creates a real risk of significant harm, we notify the people affected and the Office of the Privacy Commissioner of Canada, as the law requires, and keep a record of every breach.',
+        'No system is completely secure, and we can’t guarantee that information will never be accessed without authorization. Please don’t send us sensitive information, such as financial account numbers or government identification, through the contact form.',
+      ] },
+      { id: 'report', title: 'Reporting a security concern', body: [
+        'If you believe you have found a security weakness in this website, please tell us privately using the details below, with enough information for us to reproduce it. Please don’t access or change information that isn’t yours, disrupt the website, or share the weakness publicly before we have had a reasonable chance to fix it. We will acknowledge your report and keep you informed.',
       ] },
       { id: 'links', title: 'Links to other websites', body: [
         'The website may link to websites we don’t control. We aren’t responsible for their content, products or privacy practices, and a link isn’t an endorsement.',
@@ -176,7 +226,7 @@ const DOCS: Record<LegalDoc, Doc> = {
         'Only SYNTRO personnel who need the information to provide the services can access it, and each of them is bound by a duty of confidentiality that continues after their role ends.',
       ] },
       { id: 'safeguards', title: 'Security safeguards', body: [
-        'We protect the information with safeguards suited to its sensitivity, as described in our data security policy, including encrypted connections, two-factor sign-in for administrator accounts, access limited by role, and a log of sign-ins and changes. We review these safeguards regularly and as the services change.',
+        'We protect the information with safeguards suited to its sensitivity, as described in the data security section of our terms and conditions, including encrypted connections, two-factor sign-in for administrator accounts, access limited by role, and a log of sign-ins and changes. We review these safeguards regularly and as the services change.',
       ] },
       { id: 'subprocessors', title: 'Service providers (subprocessors)', body: [
         'We use service providers only where the services need them, such as hosting and email delivery. Before a provider processes a client’s personal information, we:',
@@ -269,104 +319,10 @@ const DOCS: Record<LegalDoc, Doc> = {
       { id: 'contact', title: 'Contact us', body: [CONTACT] },
     ],
   },
-  security: {
-    title: 'Data security policy',
-    intro: 'How SYNTRO Capital protects the information on this website and in our systems, and how to report a security concern.',
-    sections: [
-      { id: 'approach', title: 'Our approach', body: [
-        'We collect as little personal information as we can, keep it only as long as we need it, and protect what we keep with safeguards suited to its sensitivity. Security is reviewed as our systems and business change.',
-      ] },
-      { id: 'transit', title: 'Information in transit', body: [
-        'The website is served only over encrypted connections (HTTPS), and browsers are told to use encryption on every visit. Information you send through the contact form is encrypted on its way to us.',
-      ] },
-      { id: 'access', title: 'Who can access information', body: [
-        [
-          'Only authorized SYNTRO personnel can reach stored information, through protected administrator accounts.',
-          'Administrator sign-in can require a second step with a code from an authenticator app, and passwords must be long. Passwords are stored only in a strongly hashed form, never as written.',
-          'Repeated wrong passwords lock the account for a while, and sign-in attempts are rate-limited.',
-          'Sessions end when someone signs out, and automatically after a period without use.',
-          'A new device signing in, a locked account, or a change to sign-in settings triggers an email alert.',
-        ],
-      ] },
-      { id: 'storage', title: 'Information we store', body: [
-        [
-          'We store IP addresses only as a one-way, keyed hash, never the address itself.',
-          'The secrets behind two-factor sign-in are kept encrypted, and recovery and password-reset codes are stored only as hashes.',
-          'Each security job, such as signing sessions or encrypting secrets, uses its own key, so one key on its own can’t unlock the others.',
-          'Personal information is deleted when we no longer need it, as described in our privacy policy.',
-        ],
-      ] },
-      { id: 'monitoring', title: 'Monitoring and records', body: [
-        'Sign-ins, failed attempts, changes to account settings, imports and deletions are written to an audit log that authorized personnel review. The log is kept for a year, and records places only as a hashed tag, not as an address.',
-      ] },
-      { id: 'application', title: 'Protecting the website itself', body: [
-        [
-          'The website tells browsers to block content from unexpected places, not to show our pages inside other websites, and not to give pages access to the camera, microphone or location.',
-          'Oversized requests are refused, and the contact form is protected against automated spam.',
-          'The software we depend on is kept up to date and checked against lists of known vulnerabilities.',
-        ],
-      ] },
-      { id: 'providers', title: 'Service providers', body: [
-        'Providers that handle personal information for us must protect it to a standard comparable to ours, under written contract. See our third-party disclosure and data processing agreement.',
-      ] },
-      { id: 'breach', title: 'If something goes wrong', body: [
-        'If we learn of unauthorized access to personal information, we act at once to contain it, find out what happened and prevent it happening again. If a breach creates a real risk of significant harm, we notify the people affected and the Office of the Privacy Commissioner of Canada, as the law requires, and keep a record of every breach.',
-      ] },
-      { id: 'report', title: 'Reporting a security concern', body: [
-        'If you believe you have found a security weakness in this website, please tell us privately using the details below, with enough information for us to reproduce it. Please don’t access or change information that isn’t yours, disrupt the website, or share the weakness publicly before we have had a reasonable chance to fix it. We will acknowledge your report and keep you informed.',
-      ] },
-      { id: 'limits', title: 'Limits', body: [
-        'No system is completely secure, and we can’t guarantee that information will never be accessed without authorization. Please don’t send us sensitive information, such as financial account numbers or government identification, through the contact form.',
-      ] },
-      { id: 'changes', title: 'Changes to this policy', body: [
-        'We may update this policy as our safeguards change. The date at the top shows when it was last updated.',
-      ] },
-      { id: 'contact', title: 'Contact us', body: [CONTACT] },
-    ],
-  },
-  ip: {
-    title: 'Intellectual property',
-    intro: 'Who owns the content of this website, how you may use it, and how to tell us about a possible infringement.',
-    sections: [
-      { id: 'ownership', title: 'What we own', body: [
-        'The content of this website, including its text, articles, research, graphics, design, software and the selection and arrangement of its content, is owned by SYNTRO Capital (“SYNTRO”, “we”, “us”) or licensed to us, and is protected by Canadian and international copyright law.',
-      ] },
-      { id: 'marks', title: 'Our name and logo', body: [
-        'SYNTRO, SYNTRO Capital and the SYNTRO logo are trademarks of SYNTRO Capital. You may not use them, or anything confusingly similar, in a way that suggests a connection with us or our endorsement, including in domain names, social media accounts, advertising or investment materials, without our written permission.',
-      ] },
-      { id: 'use', title: 'How you may use our content', body: [
-        'You may view, download and print pages for your own personal, non-commercial use, and share links to them. You may quote short passages of an article with credit to SYNTRO Capital and a link to the original, where the law allows (for example, for research, criticism, review or news reporting).',
-        'Without our written permission, you may not:',
-        [
-          'copy, republish, sell, license or distribute our content, in whole or in substantial part;',
-          'change our content, or present it as your own or as someone else’s;',
-          'collect content from the website by automated means, or use it to train or build software, models or databases;',
-          'remove or hide any copyright, trademark or other notice.',
-        ],
-      ] },
-      { id: 'third', title: 'Third-party content', body: [
-        'Some content, such as market data and company names and logos, belongs to others and is used with permission or as the law allows. It remains their property and is subject to their own terms. Third-party names and trademarks are used only to identify their owners and don’t imply any relationship with or endorsement by them.',
-      ] },
-      { id: 'submissions', title: 'What you send us', body: [
-        'You keep ownership of anything you send us. If you send ideas, suggestions or feedback about our website or services, you agree that we may use them without any obligation to you. Please don’t send us confidential or proprietary information through the contact form unless we have agreed to receive it.',
-      ] },
-      { id: 'permission', title: 'Asking for permission', body: [
-        'To ask permission to republish an article, use our name or logo, or license our content, contact us with a description of what you would like to use and how.',
-      ] },
-      { id: 'infringement', title: 'Reporting an infringement', body: [
-        'If you believe content on this website infringes your copyright or other rights, contact us with: the work you believe is infringed; where it appears on our website; your contact details; and a statement that you believe in good faith the use isn’t authorized. We will review it promptly and remove or correct content where appropriate.',
-        'If you believe someone is using SYNTRO’s name, logo or content without permission, or impersonating us, please tell us.',
-      ] },
-      { id: 'changes', title: 'Changes to this page', body: [
-        'We may update this page. The date at the top shows when it was last updated.',
-      ] },
-      { id: 'contact', title: 'Contact us', body: [CONTACT] },
-    ],
-  },
 };
 
-/** The policy pages (privacy, terms, payments, data processing, cookies, third parties, security, intellectual
- *  property): one page per document, picked by route data. */
+/** The policy pages (privacy, terms with data security and intellectual property, payments, data processing,
+ *  cookies, third parties): one page per document, picked by route data. */
 @Component({
   selector: 'app-legal',
   imports: [RouterLink],
@@ -470,13 +426,11 @@ export class LegalComponent {
   ] as const;
   readonly contactLead: Record<LegalDoc, string> = {
     privacy: 'For questions about this policy, or to see, correct or delete your information, or withdraw your consent:',
-    terms: 'For questions about these terms, or to ask permission to use our content:',
+    terms: 'For questions about these terms, to ask permission to use our content, or to report a security concern or an infringement:',
     payments: 'For questions about this policy, or to check that a payment request really comes from us:',
     dpa: 'For questions about this agreement, or to ask for a signed copy for your services agreement:',
     cookies: 'For questions about what this website saves in your browser:',
     thirdparty: 'For questions about the providers we use, or to ask for the current list:',
-    security: 'To report a security concern, or for questions about this policy:',
-    ip: 'To ask permission to use our content, or to report an infringement:',
   };
   readonly updated = computed(() => new Date(`${UPDATED[this.doc()] ?? UPDATED.privacy}T12:00:00`)
     .toLocaleDateString('en-CA', { year: 'numeric', month: 'long', day: 'numeric' }));
@@ -496,5 +450,5 @@ export class LegalComponent {
 /** Paths of the documents, used by the routes, the footer and the links between them. */
 export const LINKS: Record<LegalDoc, string> = {
   privacy: 'privacy-policy', terms: 'terms', payments: 'payment-policy', dpa: 'data-processing-agreement',
-  cookies: 'cookie-policy', thirdparty: 'third-party-disclosure', security: 'data-security', ip: 'intellectual-property',
+  cookies: 'cookie-policy', thirdparty: 'third-party-disclosure',
 };

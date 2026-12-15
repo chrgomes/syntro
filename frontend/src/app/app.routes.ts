@@ -1,4 +1,5 @@
-import { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { Router, Routes } from '@angular/router';
 import { SeoData } from './core/seo.service';
 
 const seo = (title: string, description: string): { seo: SeoData } => ({ seo: { title, description } });
@@ -52,7 +53,7 @@ export const routes: Routes = [
   {
     path: 'terms',
     loadComponent: () => import('./pages/legal.component').then(m => m.LegalComponent),
-    data: { doc: 'terms', ...seo('Terms and conditions', 'The terms that apply when you use the SYNTRO Capital website.') },
+    data: { doc: 'terms', ...seo('Terms and conditions', 'The terms that apply when you use the SYNTRO Capital website, including data security and intellectual property.') },
   },
   {
     path: 'payment-policy',
@@ -74,16 +75,8 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/legal.component').then(m => m.LegalComponent),
     data: { doc: 'thirdparty', ...seo('Third-party disclosure', 'The outside companies involved in running the SYNTRO Capital website, what they receive, and our relationships with other firms.') },
   },
-  {
-    path: 'data-security',
-    loadComponent: () => import('./pages/legal.component').then(m => m.LegalComponent),
-    data: { doc: 'security', ...seo('Data security policy', 'How SYNTRO Capital protects information, and how to report a security concern.') },
-  },
-  {
-    path: 'intellectual-property',
-    loadComponent: () => import('./pages/legal.component').then(m => m.LegalComponent),
-    data: { doc: 'ip', ...seo('Intellectual property', 'Who owns the content of the SYNTRO Capital website, how you may use it, and how to report an infringement.') },
-  },
+  { path: 'data-security', redirectTo: () => inject(Router).createUrlTree(['/terms'], { fragment: 'data-security' }) },   // now part of the terms
+  { path: 'intellectual-property', redirectTo: () => inject(Router).createUrlTree(['/terms'], { fragment: 'ip' }) },   // now part of the terms
   { path: 'admin', loadChildren: () => import('./admin/admin.routes').then(m => m.ADMIN_ROUTES) },
   {
     path: '**',
