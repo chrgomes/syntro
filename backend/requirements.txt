@@ -1,17 +1,17 @@
-fastapi==0.168.0
-uvicorn[standard]==0.56.0
-SQLAlchemy==2.0.36
-alembic==1.14.0
-PyMySQL==1.1.1
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+SQLAlchemy==2.1.10
+alembic==1.20.1
+PyMySQL==1.2.4
 cryptography==51.0.1
 segno==1.6.6        # QR code for two-factor setup (pure Python)
 PyJWT==2.15.1
 pydantic==2.14.4
-python-multipart==0.0.34
+python-multipart==0.0.37
 # admin Predictor
 pandas==2.2.3
-numpy==2.2.1
-scikit-learn==1.6.0
+numpy==2.5.5
+scikit-learn==1.10.0
 requests==2.34.2
 yfinance>=0.2.54   # unofficial Yahoo client: keep it updated, Yahoo changes often
 duckdb==2.0.1      # analytics and Parquet export (in-process, no server)
